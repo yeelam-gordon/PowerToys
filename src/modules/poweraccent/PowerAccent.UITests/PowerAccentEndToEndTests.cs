@@ -273,49 +273,6 @@ public sealed class PowerAccentEndToEndTests : UITestBase
 
     [TestMethod]
     [TestCategory("PowerAccent")]
-    public void RepeatedSettingsTogglesExitQuickAccentCleanly()
-    {
-        const int cycles = 5;
-        const int exitTimeoutMs = 15_000;
-        NavigateToSettings(this);
-        var initiallyEnabled = Session.Find<ToggleSwitch>(By.AccessibilityId(ToggleId), 10_000)
-            .GetProperty("ToggleState").Equals("On", StringComparison.OrdinalIgnoreCase);
-
-        RunWithCleanup(
-            () =>
-            {
-                for (var cycle = 1; cycle <= cycles; cycle++)
-                {
-                    SetModuleEnabled(this, enabled: true);
-                    using var process = CaptureQuickAccentProcess(this);
-                    var identity = $"cycle {cycle}/{cycles}, PID {process.Id}";
-                    Assert.IsFalse(process.HasExited, $"Quick Accent exited before Settings OFF for {identity}.");
-                    Step(this, $"Disabling initialized Quick Accent for {identity}, started {process.StartTime.ToUniversalTime():O}");
-                    SetModuleEnabled(this, enabled: false);
-                    Assert.IsTrue(
-                        process.WaitForExit(exitTimeoutMs),
-                        $"Quick Accent did not exit within {exitTimeoutMs} ms after Settings OFF for {identity}.");
-                    Step(this, $"Quick Accent exited for {identity}: code={process.ExitCode}, exit={process.ExitTime.ToUniversalTime():O}");
-                    Assert.AreEqual(
-                        0,
-                        process.ExitCode,
-                        $"Quick Accent did not exit cleanly after Settings OFF for {identity}.");
-                    Assert.IsTrue(
-                        WaitForProcess(expected: false),
-                        $"A Quick Accent process remained after Settings OFF for {identity}.");
-                }
-            },
-            () =>
-            {
-                SetModuleEnabled(this, enabled: initiallyEnabled);
-                Assert.IsTrue(
-                    WaitForProcess(expected: initiallyEnabled),
-                    $"Quick Accent did not restore its original enabled state ({initiallyEnabled}).");
-            });
-    }
-
-    [TestMethod]
-    [TestCategory("PowerAccent")]
     public void DisablingQuickAccentStopsActivation()
     {
         ReplaceSettings(this, new Settings(

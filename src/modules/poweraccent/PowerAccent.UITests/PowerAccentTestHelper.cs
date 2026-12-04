@@ -285,6 +285,24 @@ internal static class PowerAccentTestHelper
         return toggle!;
     }
 
+    internal static Process CaptureQuickAccentProcess(UITestBase testBase)
+    {
+        var toolbar = WaitForOverlayState(testBase, revealed: false, timeoutMs: OverlayStartupTimeoutMs);
+        var process = Process.GetProcessById(toolbar.ProcessId);
+        try
+        {
+            // Open and retain the OS handle before Settings OFF so exit status remains available.
+            _ = process.Handle;
+            Assert.IsFalse(process.HasExited, $"Quick Accent PID {process.Id} exited before its handle could be retained.");
+            return process;
+        }
+        catch
+        {
+            process.Dispose();
+            throw;
+        }
+    }
+
     internal static bool WaitForProcess(bool expected, int timeoutMs = 15_000)
     {
         var result = WaitHelper.WaitForStable(

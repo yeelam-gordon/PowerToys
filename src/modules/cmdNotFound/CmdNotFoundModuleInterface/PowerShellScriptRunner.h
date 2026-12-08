@@ -84,7 +84,7 @@ namespace CmdNotFoundScripts
             return error ? error : ERROR_PROCESS_ABORTED;
         }
 
-        auto stopUnstarted = wil::scope_exit([&] { TerminateProcess(process.hProcess, ERROR_ACCESS_DENIED); });
+        auto stopOnFailure = wil::scope_exit([&] { TerminateProcess(process.hProcess, ERROR_ACCESS_DENIED); });
         if (!IsSameUserNonElevated(process.hProcess))
         {
             Logger::error("PowerShell child identity validation failed.");
@@ -98,7 +98,6 @@ namespace CmdNotFoundScripts
             return error;
         }
 
-        stopUnstarted.release();
         const auto wait = WaitForSingleObject(process.hProcess, INFINITE);
         if (wait != WAIT_OBJECT_0)
         {
@@ -107,6 +106,7 @@ namespace CmdNotFoundScripts
             return error;
         }
 
+        stopOnFailure.release();
         DWORD exitCode = 0;
         if (!GetExitCodeProcess(process.hProcess, &exitCode))
         {

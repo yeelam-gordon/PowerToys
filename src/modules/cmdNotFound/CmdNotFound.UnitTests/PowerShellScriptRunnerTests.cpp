@@ -251,11 +251,14 @@ namespace CmdNotFoundUnitTests
                 state.resumeSucceeds = true;
                 state.waitResult = WAIT_FAILED;
                 Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::IsTrue(state.terminated);
                 state.waitResult = WAIT_TIMEOUT;
                 Assert::AreEqual<DWORD>(ERROR_GEN_FAILURE, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::IsTrue(state.terminated);
                 state.waitResult = WAIT_OBJECT_0;
                 state.exitQuerySucceeds = false;
                 Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::IsFalse(state.terminated);
             }
 
             TEST_METHOD (SearchPathDiscoversDisposableCustomPowerShell)

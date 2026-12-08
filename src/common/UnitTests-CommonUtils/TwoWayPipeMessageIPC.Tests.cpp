@@ -577,7 +577,7 @@ namespace UnitTestsCommonUtils
             policy.expectedClientPid = matchingPid ? GetCurrentProcessId() : 0;
             TwoWayPipeMessageIPC sender(UniquePipeName(), destination, nullptr);
             sender.start(nullptr, policy);
-            sender.send(L"decision");
+            sender.send(L"test message");
             Assert::AreEqual(DWORD{ WAIT_OBJECT_0 }, WaitForSingleObject(completed.get(), 5000));
             sender.end();
             reader.join();

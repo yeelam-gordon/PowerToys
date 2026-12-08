@@ -231,31 +231,7 @@ void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::send(std::wstring msg)
 
 void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::start(HANDLE _restricted_pipe_token)
 {
-    std::scoped_lock lock(lifecycle_mutex);
-    if (lifecycle_state != LifecycleState::NotStarted)
-    {
-        return;
-    }
-
-    // Legacy overload = no caller authentication: explicitly clear any previously-set policy so this
-    // path can never inherit a policy from a prior parameterized start on the same instance.
-    caller_policy = {};
-    pipe_security_token = duplicate_pipe_security_token(_restricted_pipe_token);
-    closed.store(false);
-    lifecycle_state = LifecycleState::Starting;
-    try
-    {
-        start_threads(pipe_security_token);
-        lifecycle_state = LifecycleState::Running;
-    }
-    catch (...)
-    {
-        closed.store(true);
-        stop_started_threads();
-        lifecycle_state = LifecycleState::Stopped;
-        lifecycle_stopped.notify_all();
-        throw;
-    }
+    try_start(_restricted_pipe_token, {});
 }
 
 void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::start(HANDLE _restricted_pipe_token, const interop_auth::CallerPolicy& _caller_policy)
@@ -277,7 +253,6 @@ bool TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::try_start(HANDLE _restricte
         return false;
     }
 
-    // Start threads inline (do not chain into the legacy overload, which would clear the policy).
     caller_policy = _caller_policy;
     pipe_security_token = duplicate_pipe_security_token(_restricted_pipe_token);
     closed.store(false);

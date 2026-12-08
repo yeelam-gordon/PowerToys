@@ -161,6 +161,7 @@ namespace UnitTestsCommonUtils
             policy.enabled = true;
             policy.expectedDirectory = DirOf(exe);
             policy.allowedBasenames = { BaseOf(exe) };
+            policy.expectedClientPid = GetCurrentProcessId();
             policy.expectedVersion = 0; // skip version match
             policy.requireMicrosoftSignature = false; // test host is not Microsoft-signed
 
@@ -168,6 +169,11 @@ namespace UnitTestsCommonUtils
             const auto res = interop_auth::AuthenticateClient(cp.server, policy, cache);
             Assert::IsTrue(res.accepted, L"legitimate self caller should be accepted");
             Assert::AreEqual(GetCurrentProcessId(), res.pid);
+
+            policy.expectedClientPid = 0;
+            const auto mismatch = interop_auth::AuthenticateClient(cp.server, policy, cache);
+            Assert::IsFalse(mismatch.accepted);
+            Assert::AreEqual(L"pid-mismatch", mismatch.reasonCode);
         }
 
         // Reproduces the PoC path: a caller whose image is not on the allow-list is rejected with no

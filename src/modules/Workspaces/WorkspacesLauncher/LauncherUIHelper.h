@@ -27,6 +27,5 @@ private:
     bool m_launchAttempted = false;
     std::atomic<bool> m_ready{ false };
     wil::unique_handle m_process;
-    std::function<void(const std::wstring&)> m_ipcCallback;
-    std::unique_ptr<IPCHelper> m_ipcHelper;
+    IPCHelper m_ipcHelper;
 };

@@ -18,6 +18,34 @@
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using namespace PowerRenameLib;
 
+namespace
+{
+    struct ComInitializationScope
+    {
+        ComInitializationScope() :
+            initializationResult(CoInitializeEx(nullptr, COINIT_MULTITHREADED))
+        {
+            if (initializationResult == RPC_E_CHANGED_MODE)
+            {
+                initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            }
+        }
+
+        ~ComInitializationScope()
+        {
+            if (SUCCEEDED(initializationResult))
+            {
+                CoUninitialize();
+            }
+        }
+
+        ComInitializationScope(const ComInitializationScope&) = delete;
+        ComInitializationScope& operator=(const ComInitializationScope&) = delete;
+
+        HRESULT initializationResult;
+    };
+}
+
 namespace WICMetadataExtractorTests
 {
     // Helper function to get the test data directory path
@@ -127,21 +155,7 @@ namespace WICMetadataExtractorTests
 
         TEST_METHOD(ExtractEXIF_ExifTest_AllFields)
         {
-            struct ComInitializationScope
-            {
-                HRESULT initializationResult;
-                ~ComInitializationScope()
-                {
-                    if (SUCCEEDED(initializationResult))
-                    {
-                        CoUninitialize();
-                    }
-                }
-            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
-            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
-            {
-                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            }
+            const ComInitializationScope comInitialization;
             Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF metadata controls require successful COM initialization");
 
             // Test exif_test.jpg which contains comprehensive EXIF data
@@ -204,21 +218,7 @@ namespace WICMetadataExtractorTests
 
         TEST_METHOD(ExtractEXIFPatterns_GPSAndCameraTokens)
         {
-            struct ComInitializationScope
-            {
-                HRESULT initializationResult;
-                ~ComInitializationScope()
-                {
-                    if (SUCCEEDED(initializationResult))
-                    {
-                        CoUninitialize();
-                    }
-                }
-            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
-            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
-            {
-                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            }
+            const ComInitializationScope comInitialization;
             Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF metadata controls require successful COM initialization");
 
             MetadataPatternExtractor extractor;
@@ -233,21 +233,7 @@ namespace WICMetadataExtractorTests
 
         TEST_METHOD (ExtractEXIFPatterns_FormatsAndSanitizesApertureAndShutter)
         {
-            struct ComInitializationScope
-            {
-                HRESULT initializationResult;
-                ~ComInitializationScope()
-                {
-                    if (SUCCEEDED(initializationResult))
-                    {
-                        CoUninitialize();
-                    }
-                }
-            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
-            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
-            {
-                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            }
+            const ComInitializationScope comInitialization;
             Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF exposure patterns require successful COM initialization");
 
             const std::wstring testFile = GetTestDataPath() + L"\\exif_test.jpg";
@@ -313,21 +299,7 @@ namespace WICMetadataExtractorTests
     public:
         TEST_METHOD (DoRenameClearsAcquiredMetadataBeforeNextLiteralReplace)
         {
-            struct ComInitializationScope
-            {
-                HRESULT initializationResult;
-                ~ComInitializationScope()
-                {
-                    if (SUCCEEDED(initializationResult))
-                    {
-                        CoUninitialize();
-                    }
-                }
-            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
-            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
-            {
-                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            }
+            const ComInitializationScope comInitialization;
             Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"Caller metadata reset requires successful COM initialization");
 
             const std::wstring testFile = GetTestDataPath() + L"\\xmp_test.jpg";

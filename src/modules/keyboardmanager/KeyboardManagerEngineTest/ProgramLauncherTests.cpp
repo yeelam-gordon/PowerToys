@@ -7,6 +7,7 @@
 #pragma warning(pop)
 
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardEventHandlers.h>
+#include <keyboardmanager/KeyboardManagerEngineLibrary/ElevatedShortcutLaunch.h>
 #include <keyboardmanager/common/ShortcutMappingText.h>
 #include <filesystem>
 
@@ -19,6 +20,14 @@ namespace RemappingLogicTests
         static bool Approve() { return true; }
 
     public:
+        TEST_METHOD (ElevationHelperRecognizesArgumentsWithLeadingWhitespace)
+        {
+            const auto helper = ElevatedShortcutLaunch::RunElevationHelper(L" \t--request-shortcut-elevation invalid ");
+            Assert::IsTrue(helper.has_value());
+            Assert::AreEqual(static_cast<int>(ERROR_ACCESS_DENIED), *helper);
+            Assert::IsFalse(ElevatedShortcutLaunch::RunElevationHelper(L" 123 ").has_value());
+        }
+
         TEST_METHOD (MappingTextPreservesFormattingAndArrayPositions)
         {
             const auto entries = ShortcutMappingText::ReadEntries(

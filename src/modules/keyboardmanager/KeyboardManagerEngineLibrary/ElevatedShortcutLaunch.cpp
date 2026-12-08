@@ -61,7 +61,7 @@ namespace
         {
             if (ch < L' ' || (ch >= 0x2028 && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069))
             {
-                display += fmt::format(L"\\u{:04X}", static_cast<unsigned>(ch));
+                display += std::format(L"\\u{:04X}", static_cast<unsigned>(ch));
             }
             else
             {
@@ -162,6 +162,13 @@ namespace ElevatedShortcutLaunch
 
     std::optional<int> RunElevationHelper(std::wstring_view commandLine)
     {
+        constexpr std::wstring_view whitespace = L" \t\r\n";
+        const auto start = commandLine.find_first_not_of(whitespace);
+        if (start == std::wstring_view::npos)
+        {
+            return std::nullopt;
+        }
+        commandLine = commandLine.substr(start, commandLine.find_last_not_of(whitespace) - start + 1);
         const bool requesting = commandLine.starts_with(requestPrefix);
         if (!requesting && !commandLine.starts_with(receiptPrefix))
         {
@@ -170,9 +177,12 @@ namespace ElevatedShortcutLaunch
 
         const std::wstring id(commandLine.substr(requesting ? requestPrefix.size() : receiptPrefix.size()));
         GUID request{};
+        if (id.size() != 38 || FAILED(CLSIDFromString(id.c_str(), &request)))
+        {
+            return ERROR_ACCESS_DENIED;
+        }
         const auto identity = GetLaunchIdentity(GetCurrentProcess());
-        if (id.size() != 38 || FAILED(CLSIDFromString(id.c_str(), &request)) || !identity ||
-            identity->elevated == requesting ||
+        if (!identity || identity->elevated == requesting ||
             identity->integrity != (requesting ? SECURITY_MANDATORY_MEDIUM_RID : SECURITY_MANDATORY_HIGH_RID))
         {
             return ERROR_ACCESS_DENIED;

@@ -1348,7 +1348,7 @@ TEST_METHOD(VerifyRegexMetacharacterCaret)
 TEST_METHOD (VerifyTermChangeBetweenLinguisticallyEqualTerms)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;
-    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(&renameRegEx) == S_OK);
+    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(UseBoostLib, &renameRegEx) == S_OK);
 
     // "ss" and "ß" compare equal linguistically, so changing one into the other must still be applied.
     Assert::IsTrue(renameRegEx->PutSearchTerm(L"ss") == S_OK);

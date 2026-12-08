@@ -127,6 +127,23 @@ namespace WICMetadataExtractorTests
 
         TEST_METHOD(ExtractEXIF_ExifTest_AllFields)
         {
+            struct ComInitializationScope
+            {
+                HRESULT initializationResult;
+                ~ComInitializationScope()
+                {
+                    if (SUCCEEDED(initializationResult))
+                    {
+                        CoUninitialize();
+                    }
+                }
+            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
+            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
+            {
+                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            }
+            Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF metadata controls require successful COM initialization");
+
             // Test exif_test.jpg which contains comprehensive EXIF data
             WICMetadataExtractor extractor;
             EXIFMetadata metadata;
@@ -187,6 +204,23 @@ namespace WICMetadataExtractorTests
 
         TEST_METHOD(ExtractEXIFPatterns_GPSAndCameraTokens)
         {
+            struct ComInitializationScope
+            {
+                HRESULT initializationResult;
+                ~ComInitializationScope()
+                {
+                    if (SUCCEEDED(initializationResult))
+                    {
+                        CoUninitialize();
+                    }
+                }
+            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
+            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
+            {
+                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            }
+            Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF metadata controls require successful COM initialization");
+
             MetadataPatternExtractor extractor;
             const auto patterns = extractor.ExtractPatterns(GetTestDataPath() + L"\\exif_test.jpg", MetadataType::EXIF);
 
@@ -195,6 +229,37 @@ namespace WICMetadataExtractorTests
             Assert::AreEqual(L"26°34.95'N-80°12.01'W.jpg", fileName);
             Assert::IsTrue(SUCCEEDED(GetMetadataFileName(fileName, MAX_PATH, L"$CAMERA_MAKE_$CAMERA_MODEL.jpg", patterns)));
             Assert::AreEqual(L"samsung_SM-G930P.jpg", fileName);
+        }
+
+        TEST_METHOD (ExtractEXIFPatterns_FormatsAndSanitizesApertureAndShutter)
+        {
+            struct ComInitializationScope
+            {
+                HRESULT initializationResult;
+                ~ComInitializationScope()
+                {
+                    if (SUCCEEDED(initializationResult))
+                    {
+                        CoUninitialize();
+                    }
+                }
+            } comInitialization{ CoInitializeEx(nullptr, COINIT_MULTITHREADED) };
+            if (comInitialization.initializationResult == RPC_E_CHANGED_MODE)
+            {
+                comInitialization.initializationResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            }
+            Assert::IsTrue(SUCCEEDED(comInitialization.initializationResult), L"EXIF exposure patterns require successful COM initialization");
+
+            const std::wstring testFile = GetTestDataPath() + L"\\exif_test.jpg";
+            MetadataPatternExtractor extractor;
+            const auto patterns = extractor.ExtractPatterns(testFile, MetadataType::EXIF);
+
+            const auto aperture = patterns.find(L"APERTURE");
+            const auto shutter = patterns.find(L"SHUTTER");
+            Assert::IsTrue(aperture != patterns.end(), L"Acquired EXIF must contain APERTURE");
+            Assert::IsTrue(shutter != patterns.end(), L"Acquired EXIF must contain SHUTTER");
+            Assert::AreEqual(L"f_1.7", aperture->second.c_str());
+            Assert::AreEqual(L"1_1600s", shutter->second.c_str());
         }
 
         TEST_METHOD(ExtractEXIF_ExifTest2_WidthHeight)

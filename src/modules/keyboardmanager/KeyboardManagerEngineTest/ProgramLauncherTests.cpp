@@ -7,6 +7,7 @@
 #pragma warning(pop)
 
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardEventHandlers.h>
+#include <keyboardmanager/common/ShortcutMappingText.h>
 #include <filesystem>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -16,6 +17,100 @@ namespace RemappingLogicTests
     TEST_CLASS (ProgramLauncherTests)
     {
     public:
+        TEST_METHOD (MappingTextPreservesFormattingAndArrayPositions)
+        {
+            const auto entries = ShortcutMappingText::ReadEntries(
+                LR"({"other":{"global":[{}]},"shortcuts":{"global":[null,{ "command":"\u0041", "x": ["]"] }],"appSpecific":[]}})",
+                L"shortcuts", L"global");
+
+            Assert::AreEqual(size_t{ 2 }, entries.size());
+            Assert::IsTrue(entries[0].empty());
+            Assert::IsTrue(entries[1] == LR"({ "command":"\u0041", "x": ["]"] })");
+        }
+
+        TEST_METHOD (AmbiguousMappingArrayCannotSupplyApprovalText)
+        {
+            const auto entries = ShortcutMappingText::ReadEntries(
+                LR"({"shortcuts":{"global":[{}],"\u0067lobal":[{}]}})", L"shortcuts", L"global");
+
+            Assert::IsTrue(entries.empty());
+        }
+
+        TEST_METHOD (ApprovalSurvivesOnlyAnExactUnchangedEntry)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            Mappings initial;
+            auto unchanged = initial.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current);
+            auto changed = initial.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
+            current.ReplaceWith(std::move(initial));
+            Attempt allowUnchanged(unchanged);
+            Assert::IsTrue(allowUnchanged.TryAuthorizeDispatch());
+            allowUnchanged.RememberSuccessfulLaunch();
+            Attempt pending(changed);
+
+            Mappings next;
+            auto kept = next.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current);
+            auto edited = next.ReuseOrCreateApproval(L"global", LR"({ "program":"B"})", current);
+            current.ReplaceWith(std::move(next));
+            Assert::IsTrue(kept == unchanged);
+            Assert::IsTrue(Attempt(kept).CanLaunch());
+            Assert::IsFalse(pending.TryAuthorizeDispatch());
+            pending.RememberSuccessfulLaunch();
+            Assert::IsFalse(Attempt(changed).CanLaunch());
+            Assert::IsTrue(Attempt(edited).IsFirstUse());
+
+            Mappings restored;
+            auto addedAgain = restored.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
+            Assert::IsTrue(Attempt(addedAgain).IsFirstUse());
+        }
+
+        TEST_METHOD (CanceledApprovalCanBeRetriedButNotDuplicated)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            {
+                Attempt first(approval);
+                Assert::IsTrue(first.IsFirstUse());
+                Assert::IsFalse(Attempt(approval).CanLaunch());
+            }
+            Assert::IsTrue(Attempt(approval).IsFirstUse());
+        }
+
+        TEST_METHOD (LaunchFailureAndRemovalDuringDispatchDoNotRememberApproval)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            {
+                Attempt launchFailed(approval);
+                Assert::IsTrue(launchFailed.TryAuthorizeDispatch());
+            }
+            Attempt removedDuringLaunch(approval);
+            Assert::IsTrue(removedDuringLaunch.TryAuthorizeDispatch());
+            current.ReplaceWith(Mappings{});
+            removedDuringLaunch.RememberSuccessfulLaunch();
+            Assert::IsFalse(Attempt(approval).CanLaunch());
+        }
+
+        TEST_METHOD (CancelingWindowsElevationClearsRememberedApproval)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            const auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            Attempt first(approval);
+            Assert::IsTrue(first.TryAuthorizeDispatch());
+            first.RememberSuccessfulLaunch();
+
+            Attempt later(approval);
+            Assert::IsFalse(later.IsFirstUse());
+            Assert::IsTrue(later.TryAuthorizeDispatch());
+            later.ForgetRememberedApproval();
+
+            Assert::IsTrue(Attempt(approval).IsFirstUse());
+        }
+
         TEST_METHOD (RelativeProgramPath_ShouldUseEngineCurrentDirectory)
         {
             const auto expected = (std::filesystem::current_path() / L"NonexistentProgramLauncherTest.exe").wstring();

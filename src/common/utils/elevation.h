@@ -248,7 +248,8 @@ inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring
 }
 
 // Run command as elevated user, returns true if succeeded
-inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr, const bool showWindow = true)
+inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr,
+                           const bool showWindow = true, DWORD* nativeError = nullptr)
 {
     Logger::info(L"run_elevated with params={}", params);
     SHELLEXECUTEINFOW exec_info = { 0 };
@@ -272,6 +273,10 @@ inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params,
     }
 
     BOOL result = ShellExecuteExW(&exec_info);
+    if (nativeError)
+    {
+        *nativeError = result ? ERROR_SUCCESS : GetLastError();
+    }
 
     return result  ? exec_info.hProcess : nullptr;
 }

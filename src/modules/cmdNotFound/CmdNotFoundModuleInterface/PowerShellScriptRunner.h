@@ -5,126 +5,119 @@
 #pragma once
 
 #include <Windows.h>
-#include <winrt/base.h>
-
-#include <memory>
+#include <optional>
+#include <common/logger/logger.h>
+#include <common/utils/elevation.h>
 #include <string>
-
-#pragma comment(lib, "Advapi32.lib")
 
 namespace CmdNotFoundScripts
 {
-    inline DWORD RunPowerShellScript(const std::wstring& arguments)
+    // Explorer and the suspended child must retain the caller's profile and session.
+    inline bool IsSameUserNonElevated(HANDLE process)
     {
-        winrt::handle token;
-        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()))
+        wil::unique_handle callerToken;
+        wil::unique_handle candidateToken;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, callerToken.put()) ||
+            !OpenProcessToken(process, TOKEN_QUERY, candidateToken.put()))
         {
-            return GetLastError();
+            return false;
         }
 
         TOKEN_ELEVATION elevation{};
         DWORD size = 0;
-        if (!GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &size))
+        DWORD callerSession = 0;
+        DWORD candidateSession = 0;
+        if (!GetTokenInformation(candidateToken.get(), TokenElevation, &elevation, sizeof(elevation), &size) ||
+            elevation.TokenIsElevated ||
+            !GetTokenInformation(callerToken.get(), TokenSessionId, &callerSession, sizeof(callerSession), &size) ||
+            !GetTokenInformation(candidateToken.get(), TokenSessionId, &candidateSession, sizeof(candidateSession), &size) ||
+            !callerSession || callerSession != candidateSession)
         {
-            return GetLastError();
+            return false;
         }
 
-        winrt::handle limitedToken;
-        if (elevation.TokenIsElevated)
+        alignas(TOKEN_USER) BYTE callerUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        alignas(TOKEN_USER) BYTE candidateUser[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        if (!GetTokenInformation(callerToken.get(), TokenUser, callerUser, sizeof(callerUser), &size) ||
+            !GetTokenInformation(candidateToken.get(), TokenUser, candidateUser, sizeof(candidateUser), &size))
         {
-            // Use this account's linked token, not Explorer's possibly different account/profile.
-            TOKEN_LINKED_TOKEN linked{};
-            if (!GetTokenInformation(token.get(), TokenLinkedToken, &linked, sizeof(linked), &size))
-            {
-                return GetLastError();
-            }
-
-            limitedToken.attach(linked.LinkedToken);
-            if (!GetTokenInformation(limitedToken.get(), TokenElevation, &elevation, sizeof(elevation), &size))
-            {
-                return GetLastError();
-            }
-
-            if (elevation.TokenIsElevated)
-            {
-                return ERROR_ELEVATION_REQUIRED;
-            }
+            return false;
         }
 
+        const auto callerSid = reinterpret_cast<const TOKEN_USER*>(callerUser)->User.Sid;
+        const auto candidateSid = reinterpret_cast<const TOKEN_USER*>(candidateUser)->User.Sid;
+        return IsValidSid(callerSid) && IsValidSid(candidateSid) && EqualSid(callerSid, candidateSid);
+    }
+
+    inline DWORD RunPowerShellScript(const std::wstring& arguments)
+    {
         const DWORD length = SearchPathW(nullptr, L"pwsh.exe", nullptr, 0, nullptr, nullptr);
         if (!length)
         {
-            return GetLastError();
+            const auto error = GetLastError();
+            Logger::error("PowerShell executable lookup failed (Win32 error {}).", error);
+            return error;
         }
 
         std::wstring executable(length, L'\0');
         const DWORD written = SearchPathW(nullptr, L"pwsh.exe", nullptr, length, executable.data(), nullptr);
         if (!written)
         {
-            return GetLastError();
+            const auto error = GetLastError();
+            Logger::error("PowerShell executable lookup failed (Win32 error {}).", error);
+            return error;
         }
 
         if (written >= length)
         {
+            Logger::error("PowerShell executable lookup failed: path buffer is too small.");
             return ERROR_INSUFFICIENT_BUFFER;
         }
 
         executable.resize(written);
-        std::wstring command = L"\"" + executable + L"\" " + arguments;
-        STARTUPINFOW startup{ sizeof(startup) };
-        PROCESS_INFORMATION process{};
-        BOOL started = FALSE;
-        DWORD launchError = ERROR_SUCCESS;
-        if (limitedToken)
+        wil::unique_process_information process;
+        // The helper can fail without setting last-error when no desktop shell exists.
+        SetLastError(ERROR_SUCCESS);
+        if (!run_non_elevated(executable, arguments, process, nullptr, false, true, IsSameUserNonElevated))
         {
-            std::unique_ptr<wchar_t, decltype(&FreeEnvironmentStringsW)> environment(GetEnvironmentStringsW(), FreeEnvironmentStringsW);
-            if (!environment)
-            {
-                return GetLastError();
-            }
-
-            started = CreateProcessWithTokenW(limitedToken.get(),
-                                              LOGON_WITH_PROFILE,
-                                              executable.c_str(),
-                                              command.data(),
-                                              CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                                              environment.get(),
-                                              nullptr,
-                                              &startup,
-                                              &process);
-            launchError = started ? ERROR_SUCCESS : GetLastError();
-        }
-        else
-        {
-            started = CreateProcessW(executable.c_str(),
-                                     command.data(),
-                                     nullptr,
-                                     nullptr,
-                                     FALSE,
-                                     CREATE_NO_WINDOW,
-                                     nullptr,
-                                     nullptr,
-                                     &startup,
-                                     &process);
-            launchError = started ? ERROR_SUCCESS : GetLastError();
+            const auto error = GetLastError();
+            return error ? error : ERROR_PROCESS_ABORTED;
         }
 
-        if (!started)
+        auto stopUnstarted = wil::scope_exit([&] { TerminateProcess(process.hProcess, ERROR_ACCESS_DENIED); });
+        if (!IsSameUserNonElevated(process.hProcess))
         {
-            return launchError;
+            Logger::error("PowerShell child identity validation failed.");
+            return ERROR_ACCESS_DENIED;
         }
 
-        winrt::handle processHandle{ process.hProcess };
-        winrt::handle threadHandle{ process.hThread };
-        if (WaitForSingleObject(processHandle.get(), INFINITE) != WAIT_OBJECT_0)
+        if (ResumeThread(process.hThread) == static_cast<DWORD>(-1))
         {
-            return GetLastError();
+            const auto error = GetLastError();
+            Logger::error("Resuming PowerShell child failed (Win32 error {}).", error);
+            return error;
+        }
+
+        stopUnstarted.release();
+        const auto wait = WaitForSingleObject(process.hProcess, INFINITE);
+        if (wait != WAIT_OBJECT_0)
+        {
+            const auto error = wait == WAIT_FAILED ? GetLastError() : ERROR_GEN_FAILURE;
+            Logger::error("Waiting for PowerShell child failed (wait result {}, Win32 error {}).", wait, error);
+            return error;
         }
 
         DWORD exitCode = 0;
-        if (!GetExitCodeProcess(processHandle.get(), &exitCode))
+        if (!GetExitCodeProcess(process.hProcess, &exitCode))
         {
-            return GetLastError();
+            const auto error = GetLastError();
+            Logger::error("Querying PowerShell child exit code failed (Win32 error {}).", error);
+            return error;
+        }
+
+        if (exitCode != 0)
+        {
+            Logger::error("PowerShell child exited with code {}.", exitCode);
         }
 
         return exitCode;

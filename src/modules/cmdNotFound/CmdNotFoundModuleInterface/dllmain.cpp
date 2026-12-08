@@ -1,5 +1,6 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
 #include "pch.h"
+#include "PowerShellScriptRunner.h"
 
 #include <filesystem>
 #include <string>
@@ -13,7 +14,6 @@
 #include <common/utils/resources.h>
 #include <interface/powertoy_module_interface.h>
 
-#include "PowerShellScriptRunner.h"
 #include "resource.h"
 #include "trace.h"
 
@@ -56,7 +56,7 @@ private:
 
         if (ret != 0)
         {
-            Logger::error("Running EnableModule.ps1 script failed: {}.", ret);
+            Logger::error("EnableModule.ps1 operation failed.");
         }
         else
         {
@@ -74,7 +74,7 @@ private:
 
         if (ret != 0)
         {
-            Logger::error("Running DisableModule.ps1 script failed: {}.", ret);
+            Logger::error("DisableModule.ps1 operation failed.");
         }
         else
         {

@@ -1798,18 +1798,9 @@ namespace KeyboardEventHandlers
                     return;
                 }
                 ElevatedShortcutApproval::Attempt attempt(shortcut.elevatedProgramApproval);
-                if (!attempt.CanLaunch())
-                {
-                    return;
-                }
-
-                if (attempt.IsFirstUse() && (!ElevatedShortcutLaunch::Confirm(*launchPath, *expandedArgs, currentDir) ||
-                                             !attempt.CanLaunch() ||
-                                             !ElevatedShortcutLaunch::RequestWindowsElevationIfAlreadyElevated()))
-                {
-                    return;
-                }
-                if (!attempt.TryAuthorizeDispatch())
+                if (!attempt.TryAuthorizeDispatch(
+                        [&] { return ElevatedShortcutLaunch::Confirm(*launchPath, *expandedArgs, currentDir); },
+                        ElevatedShortcutLaunch::RequestWindowsElevationIfAlreadyElevated))
                 {
                     return;
                 }

@@ -52,8 +52,13 @@ namespace ElevatedShortcutApproval
             return approval && approval->load() == (firstUse ? Status::Pending : Status::Approved);
         }
 
-        bool TryAuthorizeDispatch()
+        template<typename Confirm, typename RequestElevation>
+        bool TryAuthorizeDispatch(Confirm confirm, RequestElevation requestElevation)
         {
+            if (!CanLaunch() || (firstUse && (!confirm() || !CanLaunch() || !requestElevation())))
+            {
+                return false;
+            }
             // This is the last approval check before handing the request to Windows.
             auto expected = firstUse ? Status::Pending : Status::Approved;
             return approval && approval->compare_exchange_strong(expected, firstUse ? Status::Launching : Status::Approved);

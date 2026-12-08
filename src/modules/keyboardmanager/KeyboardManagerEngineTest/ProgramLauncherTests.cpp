@@ -16,6 +16,8 @@ namespace RemappingLogicTests
 {
     TEST_CLASS (ProgramLauncherTests)
     {
+        static bool Approve() { return true; }
+
     public:
         TEST_METHOD (MappingTextPreservesFormattingAndArrayPositions)
         {
@@ -45,7 +47,7 @@ namespace RemappingLogicTests
             auto changed = initial.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
             current.ReplaceWith(std::move(initial));
             Attempt allowUnchanged(unchanged);
-            Assert::IsTrue(allowUnchanged.TryAuthorizeDispatch());
+            Assert::IsTrue(allowUnchanged.TryAuthorizeDispatch(Approve, Approve));
             allowUnchanged.RememberSuccessfulLaunch();
             Attempt pending(changed);
 
@@ -55,7 +57,7 @@ namespace RemappingLogicTests
             current.ReplaceWith(std::move(next));
             Assert::IsTrue(kept == unchanged);
             Assert::IsTrue(Attempt(kept).CanLaunch());
-            Assert::IsFalse(pending.TryAuthorizeDispatch());
+            Assert::IsFalse(pending.TryAuthorizeDispatch(Approve, Approve));
             pending.RememberSuccessfulLaunch();
             Assert::IsFalse(Attempt(changed).CanLaunch());
             Assert::IsTrue(Attempt(edited).IsFirstUse());
@@ -85,10 +87,10 @@ namespace RemappingLogicTests
             auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
             {
                 Attempt launchFailed(approval);
-                Assert::IsTrue(launchFailed.TryAuthorizeDispatch());
+                Assert::IsTrue(launchFailed.TryAuthorizeDispatch(Approve, Approve));
             }
             Attempt removedDuringLaunch(approval);
-            Assert::IsTrue(removedDuringLaunch.TryAuthorizeDispatch());
+            Assert::IsTrue(removedDuringLaunch.TryAuthorizeDispatch(Approve, Approve));
             current.ReplaceWith(Mappings{});
             removedDuringLaunch.RememberSuccessfulLaunch();
             Assert::IsFalse(Attempt(approval).CanLaunch());
@@ -100,15 +102,60 @@ namespace RemappingLogicTests
             Mappings current;
             const auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
             Attempt first(approval);
-            Assert::IsTrue(first.TryAuthorizeDispatch());
+            Assert::IsTrue(first.TryAuthorizeDispatch(Approve, Approve));
             first.RememberSuccessfulLaunch();
 
             Attempt later(approval);
             Assert::IsFalse(later.IsFirstUse());
-            Assert::IsTrue(later.TryAuthorizeDispatch());
+            Assert::IsTrue(later.TryAuthorizeDispatch(Approve, Approve));
             later.ForgetRememberedApproval();
 
             Assert::IsTrue(Attempt(approval).IsFirstUse());
+        }
+
+        TEST_METHOD (FirstDispatchRequiresBothApprovalsInOrder)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            const auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            std::wstring steps;
+            const auto approve = [&] { steps += L'A'; return true; };
+            const auto deny = [&] { steps += L'D'; return false; };
+            const auto elevate = [&] { steps += L'E'; return true; };
+            {
+                Attempt attempt(approval);
+                Assert::IsFalse(attempt.TryAuthorizeDispatch(deny, elevate));
+            }
+            Assert::AreEqual(L"D", steps.c_str());
+            steps.clear();
+            {
+                Attempt attempt(approval);
+                Assert::IsFalse(attempt.TryAuthorizeDispatch(approve, deny));
+            }
+            Assert::AreEqual(L"AD", steps.c_str());
+            steps.clear();
+            {
+                Attempt attempt(approval);
+                Assert::IsTrue(attempt.TryAuthorizeDispatch(approve, elevate));
+                attempt.RememberSuccessfulLaunch();
+            }
+            Assert::AreEqual(L"AE", steps.c_str());
+            steps.clear();
+
+            Assert::IsTrue(Attempt(approval).TryAuthorizeDispatch(deny, deny));
+            Assert::IsTrue(steps.empty());
+        }
+
+        TEST_METHOD (RemovingTheMappingWhileAwaitingElevationPreventsDispatch)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            const auto approval = current.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            Attempt attempt(approval);
+            Assert::IsFalse(attempt.TryAuthorizeDispatch([] { return true; }, [&] {
+                current.ReplaceWith(Mappings{});
+                return true;
+            }));
         }
 
         TEST_METHOD (RelativeProgramPath_ShouldUseEngineCurrentDirectory)

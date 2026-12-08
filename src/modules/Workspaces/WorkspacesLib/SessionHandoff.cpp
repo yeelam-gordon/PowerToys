@@ -183,7 +183,7 @@ namespace WorkspacesSession
         wil::unique_process_information process;
         try
         {
-            process = process_security::StartNonElevated(self, executable, arguments, directory.c_str(), true);
+            process = process_security::StartNonElevated(self, executable, arguments, directory.c_str(), true, 7);
         }
         catch (const winrt::hresult_error& error)
         {

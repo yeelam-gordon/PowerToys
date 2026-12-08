@@ -30,7 +30,9 @@ namespace
         bool resumed = false;
         bool waited = false;
         bool terminated = false;
+        bool cleanupWaited = false;
         int launches = 0;
+        DWORD terminatedExitCode = 0;
         DWORD launchError = ERROR_SUCCESS;
         DWORD waitResult = WAIT_OBJECT_0;
         DWORD exitCode = 37;
@@ -40,7 +42,7 @@ namespace
         BYTE otherSid[SECURITY_MAX_SID_SIZE]{};
         BYTE integritySid[SECURITY_MAX_SID_SIZE]{};
         std::wstring executable = L"C:\\Custom PowerShell\\pwsh.exe";
-        std::wstring launchedExecutable, arguments;
+        std::wstring launchedExecutable, arguments, workingDirectory;
     } state;
 
     BOOL WINAPI OpenToken(HANDLE process, DWORD, PHANDLE token)
@@ -93,12 +95,13 @@ namespace
         ++state.launches;
         state.childProcess = nullptr;
         state.childThread = nullptr;
-        state.resumed = state.waited = state.terminated = false;
-        Assert::IsNull(directory);
+        state.resumed = state.waited = state.terminated = state.cleanupWaited = false;
+        state.terminatedExitCode = 0;
         Assert::IsFalse(showWindow);
         Assert::IsTrue(suspended);
         state.launchedExecutable = file;
         state.arguments = arguments;
+        state.workingDirectory = directory ? directory : L"";
         if (!state.shellAvailable || state.launchError)
         {
             SetLastError(state.launchError);
@@ -129,15 +132,23 @@ namespace
         return 1;
     }
 
-    BOOL WINAPI Terminate(HANDLE process, UINT)
+    BOOL WINAPI Terminate(HANDLE process, UINT exitCode)
     {
         Assert::IsTrue(process == state.childProcess);
         state.terminated = true;
+        state.terminatedExitCode = exitCode;
         return TRUE;
     }
 
     DWORD WINAPI Wait(HANDLE process, DWORD timeout)
     {
+        if (timeout == 2000)
+        {
+            Assert::IsTrue(process == state.childProcess && state.terminated);
+            state.cleanupWaited = true;
+            return WAIT_OBJECT_0;
+        }
+
         Assert::IsTrue(process == state.childProcess && state.resumed);
         Assert::AreEqual<DWORD>(INFINITE, timeout);
         state.waited = true;
@@ -211,6 +222,7 @@ namespace CmdNotFoundUnitTests
                     Assert::AreEqual(state.exitCode, Run(arguments));
                     Assert::AreEqual(state.executable, state.launchedExecutable);
                     Assert::AreEqual(arguments, state.arguments);
+                    Assert::IsTrue(state.workingDirectory.empty());
                     Assert::IsFalse(state.terminated);
                 }
             }
@@ -227,6 +239,7 @@ namespace CmdNotFoundUnitTests
                     state.child = context;
                     Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, Run());
                     Assert::IsTrue(state.terminated);
+                    Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, state.terminatedExitCode);
                     Assert::IsFalse(state.resumed);
                     state.child = {};
                     state.terminated = false;
@@ -304,6 +317,39 @@ namespace CmdNotFoundUnitTests
                 Assert::IsNotNull(process.hProcess);
                 Assert::IsTrue(state.resumed);
                 Assert::IsFalse(state.terminated);
+            }
+
+            TEST_METHOD (MediumWorkerPreservesWorkingDirectoryAndFailedStartupCleanup)
+            {
+                const auto caller = process_security::GetProcessSecurityContext(GetCurrentProcess());
+                const std::wstring directory = L"C:\\Workspaces Fixture";
+                const std::wstring arguments = L"--session-connect operation 123";
+                state.child.elevated = true;
+                Assert::ExpectException<winrt::hresult_error>([&] {
+                    process_security::StartNonElevated(caller, state.executable, arguments, directory.c_str(), true, 7);
+                });
+                Assert::AreEqual<DWORD>(7, state.terminatedExitCode);
+                Assert::IsTrue(state.cleanupWaited);
+                Assert::IsFalse(state.resumed);
+                Assert::AreEqual(directory, state.workingDirectory);
+
+                state.child = {};
+                state.resumeSucceeds = false;
+                Assert::ExpectException<winrt::hresult_error>([&] {
+                    process_security::StartNonElevated(caller, state.executable, arguments, directory.c_str(), true, 7);
+                });
+                Assert::AreEqual<DWORD>(7, state.terminatedExitCode);
+                Assert::IsTrue(state.cleanupWaited);
+                Assert::IsFalse(state.resumed);
+
+                state.resumeSucceeds = true;
+                auto process = process_security::StartNonElevated(caller, state.executable, arguments, directory.c_str(), true, 7);
+                Assert::IsTrue(state.resumed);
+                Assert::IsFalse(state.waited);
+                Assert::IsFalse(state.terminated);
+                Assert::IsFalse(state.cleanupWaited);
+                Assert::AreEqual(directory, state.workingDirectory);
+                Assert::AreEqual(arguments, state.arguments);
             }
     };
 }

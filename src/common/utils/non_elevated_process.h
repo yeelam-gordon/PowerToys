@@ -70,7 +70,8 @@ namespace process_security
         const std::wstring& executable,
         const std::wstring& arguments,
         const wchar_t* directory = nullptr,
-        bool requireMedium = false)
+        bool requireMedium = false,
+        DWORD cleanupExitCode = ERROR_ACCESS_DENIED)
     {
         const auto accepted = [&](HANDLE process) {
             const auto context = GetProcessSecurityContext(process);
@@ -85,7 +86,10 @@ namespace process_security
             throw winrt::hresult_error(HRESULT_FROM_WIN32(error ? error : ERROR_PROCESS_ABORTED),
                                        L"Cannot create a non-elevated process.");
         }
-        auto stopOnFailure = wil::scope_exit([&] { TerminateProcess(process.hProcess, ERROR_ACCESS_DENIED); });
+        auto stopOnFailure = wil::scope_exit([&] {
+            TerminateProcess(process.hProcess, cleanupExitCode);
+            WaitForSingleObject(process.hProcess, 2000);
+        });
         if (!accepted(process.hProcess))
             throw winrt::hresult_error(E_ACCESSDENIED, L"Non-elevated child identity was rejected.");
         if (ResumeThread(process.hThread) == static_cast<DWORD>(-1))

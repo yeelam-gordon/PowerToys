@@ -12,6 +12,7 @@ namespace
     constexpr std::wstring_view requestPrefix = L"--request-shortcut-elevation ";
     constexpr std::wstring_view receiptPrefix = L"--complete-shortcut-elevation ";
     constexpr std::wstring_view eventPrefix = L"Local\\PowerToys.KeyboardManager.Elevation.";
+    constexpr DWORD elevationRequestTimeoutMs = 120000;
 
     struct LaunchIdentity
     {
@@ -152,7 +153,7 @@ namespace ElevatedShortcutLaunch
         }
 
         const HANDLE handles[]{ completed.get(), worker.hProcess };
-        const auto result = WaitForMultipleObjects(ARRAYSIZE(handles), handles, FALSE, 120000);
+        const auto result = WaitForMultipleObjects(ARRAYSIZE(handles), handles, FALSE, elevationRequestTimeoutMs);
         if (result == WAIT_FAILED || result == WAIT_TIMEOUT)
         {
             Logger::error(L"Keyboard Manager did not receive completion of the Windows elevation request.");

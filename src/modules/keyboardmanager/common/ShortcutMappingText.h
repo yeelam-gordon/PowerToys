@@ -192,7 +192,7 @@ namespace ShortcutMappingText
         }
     }
 
-    // Input must be parsed JSON and outlive the returned views. Non-object entries have empty views;
+    // Input must be valid JSON text and outlive the returned views. Non-object entries have empty views;
     // an ambiguous section or array name yields no entries.
     inline std::vector<std::wstring_view> ReadEntries(std::wstring_view json, std::wstring_view sectionName, std::wstring_view arrayName)
     {

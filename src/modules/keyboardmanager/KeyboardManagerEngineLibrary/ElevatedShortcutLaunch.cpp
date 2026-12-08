@@ -91,10 +91,18 @@ namespace ElevatedShortcutLaunch
         const auto programText = ShowLiterally(path);
         const auto argumentsText = ShowLiterally(arguments);
         const auto directoryText = ShowLiterally(directory);
-        const auto details = std::vformat(description, std::make_wformat_args(programText, argumentsText, directoryText));
-        const auto message = verified ? details : unverified + L"\n\n" + details;
-        const UINT icon = verified ? MB_ICONINFORMATION : MB_ICONWARNING;
-        return MessageBoxW(nullptr, message.c_str(), title.c_str(), MB_YESNO | icon | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
+        try
+        {
+            const auto details = std::vformat(description, std::make_wformat_args(programText, argumentsText, directoryText));
+            const auto message = verified ? details : unverified + L"\n\n" + details;
+            const UINT icon = verified ? MB_ICONINFORMATION : MB_ICONWARNING;
+            return MessageBoxW(nullptr, message.c_str(), title.c_str(), MB_YESNO | icon | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
+        }
+        catch (const std::format_error&)
+        {
+            Logger::error(L"Keyboard Manager could not format the program launch confirmation.");
+            return false;
+        }
     }
 
     bool RequestWindowsElevationIfAlreadyElevated()

@@ -272,10 +272,15 @@ inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params,
         exec_info.nShow = SW_HIDE;
     }
 
+    if (nativeError)
+    {
+        SetLastError(ERROR_SUCCESS);
+    }
     BOOL result = ShellExecuteExW(&exec_info);
     if (nativeError)
     {
-        *nativeError = result ? ERROR_SUCCESS : GetLastError();
+        const auto error = GetLastError();
+        *nativeError = result ? ERROR_SUCCESS : (error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error);
     }
 
     return result  ? exec_info.hProcess : nullptr;

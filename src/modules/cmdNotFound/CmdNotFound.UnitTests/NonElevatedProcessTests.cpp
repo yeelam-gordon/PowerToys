@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#include <optional>
 #include <common/utils/elevation.h>
 #include <CppUnitTest.h>
 
@@ -18,15 +17,14 @@ namespace
         bool elevated = false;
         bool unknown = false;
         DWORD session = 1;
+        DWORD integrity = SECURITY_MANDATORY_MEDIUM_RID;
     };
 
     struct LaunchState
     {
         Context caller, parent, child;
-        bool inspectingChild = false;
+        const Context* inspectingContext = nullptr;
         bool shellAvailable = true;
-        bool useRealSearch = false;
-        bool executableAvailable = true;
         bool resumeSucceeds = true;
         bool exitQuerySucceeds = true;
         bool resumed = false;
@@ -36,11 +34,11 @@ namespace
         DWORD launchError = ERROR_SUCCESS;
         DWORD waitResult = WAIT_OBJECT_0;
         DWORD exitCode = 37;
-        HANDLE callerToken = nullptr;
         HANDLE childProcess = nullptr;
         HANDLE childThread = nullptr;
         BYTE sameSid[SECURITY_MAX_SID_SIZE]{};
         BYTE otherSid[SECURITY_MAX_SID_SIZE]{};
+        BYTE integritySid[SECURITY_MAX_SID_SIZE]{};
         std::wstring executable = L"C:\\Custom PowerShell\\pwsh.exe";
         std::wstring launchedExecutable, arguments;
     } state;
@@ -48,18 +46,28 @@ namespace
     BOOL WINAPI OpenToken(HANDLE process, DWORD, PHANDLE token)
     {
         *token = CreateEventW(nullptr, TRUE, TRUE, nullptr);
-        if (process == GetCurrentProcess())
-            state.callerToken = *token;
-        else
-            state.inspectingChild = process == state.childProcess;
+        state.inspectingContext = process == GetCurrentProcess() ? &state.caller :
+                                  process == state.childProcess  ? &state.child :
+                                                                   &state.parent;
         return *token != nullptr;
     }
 
-    BOOL WINAPI TokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS information, LPVOID value, DWORD, PDWORD)
+    BOOL WINAPI TokenInformation(HANDLE, TOKEN_INFORMATION_CLASS information, LPVOID value, DWORD, PDWORD required)
     {
-        const auto& context = token == state.callerToken ? state.caller : (state.inspectingChild ? state.child : state.parent);
+        const auto& context = *state.inspectingContext;
         if (context.unknown)
+        {
+            SetLastError(ERROR_INVALID_HANDLE);
             return FALSE;
+        }
+        *required = static_cast<DWORD>(information == TokenUser           ? sizeof(TOKEN_USER) :
+                                       information == TokenIntegrityLevel ? sizeof(TOKEN_MANDATORY_LABEL) :
+                                                                            sizeof(DWORD));
+        if (!value)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
         switch (information)
         {
         case TokenElevation:
@@ -71,24 +79,13 @@ namespace
         case TokenUser:
             static_cast<TOKEN_USER*>(value)->User.Sid = context.differentUser ? state.otherSid : state.sameSid;
             return TRUE;
+        case TokenIntegrityLevel:
+            *GetSidSubAuthority(state.integritySid, 0) = context.integrity;
+            static_cast<TOKEN_MANDATORY_LABEL*>(value)->Label.Sid = state.integritySid;
+            return TRUE;
         default:
             Assert::Fail(L"Unexpected token query");
         }
-    }
-
-    DWORD WINAPI FindPowerShell(LPCWSTR path, LPCWSTR name, LPCWSTR extension, DWORD length, LPWSTR result, LPWSTR* filePart)
-    {
-        if (state.useRealSearch)
-            return SearchPathW(path, name, extension, length, result, filePart);
-        if (!state.executableAvailable)
-        {
-            SetLastError(ERROR_FILE_NOT_FOUND);
-            return 0;
-        }
-        if (!length)
-            return static_cast<DWORD>(state.executable.size() + 1);
-        wcscpy_s(result, length, state.executable.c_str());
-        return static_cast<DWORD>(state.executable.size());
     }
 
     bool Launch(const std::wstring& file, const std::wstring& arguments, wil::unique_process_information& process, const wchar_t* directory, bool showWindow, bool suspended, const std::function<bool(HANDLE)>& validateParent)
@@ -159,25 +156,38 @@ namespace
 
 #define OpenProcessToken OpenToken
 #define GetTokenInformation TokenInformation
-#define SearchPathW FindPowerShell
 #define run_non_elevated Launch
 #define ResumeThread Resume
 #define TerminateProcess Terminate
 #define GetExitCodeProcess ExitCode
 #define WaitForSingleObject Wait
-#include "..\CmdNotFoundModuleInterface\PowerShellScriptRunner.h"
+#include <common/utils/non_elevated_process.h>
 #undef OpenProcessToken
 #undef GetTokenInformation
-#undef SearchPathW
 #undef run_non_elevated
 #undef ResumeThread
 #undef TerminateProcess
 #undef GetExitCodeProcess
 #undef WaitForSingleObject
 
+namespace
+{
+    DWORD Run(const std::wstring& arguments = L"")
+    {
+        try
+        {
+            return process_security::RunNonElevatedAndWait(state.executable, arguments);
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            return HRESULT_CODE(error.code().value);
+        }
+    }
+}
+
 namespace CmdNotFoundUnitTests
 {
-    TEST_CLASS (PowerShellScriptRunnerTests)
+    TEST_CLASS (NonElevatedProcessTests)
     {
     public:
         TEST_METHOD_INITIALIZE(Initialize)
@@ -187,6 +197,8 @@ namespace CmdNotFoundUnitTests
                 Assert::IsTrue(CreateWellKnownSid(WinWorldSid, nullptr, state.sameSid, &size) != FALSE);
                 size = SECURITY_MAX_SID_SIZE;
                 Assert::IsTrue(CreateWellKnownSid(WinLocalSid, nullptr, state.otherSid, &size) != FALSE);
+                size = SECURITY_MAX_SID_SIZE;
+                Assert::IsTrue(CreateWellKnownSid(WinMediumLabelSid, nullptr, state.integritySid, &size) != FALSE);
             }
 
             TEST_METHOD (SharedHelperPreservesArgumentsAndExactScriptExit)
@@ -196,92 +208,102 @@ namespace CmdNotFoundUnitTests
                     state.caller.elevated = elevated;
                     state.exitCode = elevated ? 123 : 0;
                     const std::wstring arguments = L"-NoProfile -File \"script with spaces.ps1\"";
-                    Assert::AreEqual(state.exitCode, CmdNotFoundScripts::RunPowerShellScript(arguments));
+                    Assert::AreEqual(state.exitCode, Run(arguments));
                     Assert::AreEqual(state.executable, state.launchedExecutable);
                     Assert::AreEqual(arguments, state.arguments);
                     Assert::IsFalse(state.terminated);
                 }
             }
 
-            TEST_METHOD (RejectsDifferentUserElevatedUnknownAndDifferentSessionContexts)
+            TEST_METHOD (RejectsDifferentUserElevatedAndDifferentSessionContexts)
             {
-                const Context rejected[] = { { true }, { false, true }, { false, false, true }, { false, false, false, 2 }, { false, false, false, 0 } };
+                const Context rejected[] = { { true }, { false, true }, { false, false, false, 2 }, { false, false, false, 0 } };
                 for (const auto& context : rejected)
                 {
                     state.parent = context;
-                    Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                    Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, Run());
                     Assert::IsFalse(state.resumed);
                     state.parent = {};
                     state.child = context;
-                    Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                    Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, Run());
                     Assert::IsTrue(state.terminated);
                     Assert::IsFalse(state.resumed);
                     state.child = {};
                     state.terminated = false;
                 }
                 state.caller.unknown = true;
-                Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, Run());
             }
 
             TEST_METHOD (MissingShellOrLaunchFailureDoesNotFallBack)
             {
                 state.shellAvailable = false;
-                Assert::AreEqual<DWORD>(ERROR_PROCESS_ABORTED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_PROCESS_ABORTED, Run());
                 Assert::AreEqual(1, state.launches);
                 state.shellAvailable = true;
                 state.launchError = ERROR_PRIVILEGE_NOT_HELD;
-                Assert::AreEqual<DWORD>(ERROR_PRIVILEGE_NOT_HELD, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_PRIVILEGE_NOT_HELD, Run());
                 Assert::AreEqual(2, state.launches);
                 Assert::IsFalse(state.resumed);
             }
 
-            TEST_METHOD (MissingPowerShellDoesNotLaunch)
+            TEST_METHOD (UnknownParentAndChildTokensFailClosed)
             {
-                state.executableAvailable = false;
-                Assert::AreEqual<DWORD>(ERROR_FILE_NOT_FOUND, CmdNotFoundScripts::RunPowerShellScript(L""));
-                Assert::AreEqual(0, state.launches);
+                state.parent.unknown = true;
+                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, Run());
+                Assert::IsFalse(state.resumed);
+                state.parent = {};
+                state.child.unknown = true;
+                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, Run());
+                Assert::IsTrue(state.terminated);
+                Assert::IsFalse(state.resumed);
             }
 
             TEST_METHOD (ResumeWaitAndExitQueryErrorsAreNotScriptSuccess)
             {
                 state.resumeSucceeds = false;
-                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, Run());
                 Assert::IsTrue(state.terminated);
                 Assert::IsFalse(state.waited);
                 state.resumeSucceeds = true;
                 state.waitResult = WAIT_FAILED;
-                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_INVALID_HANDLE, Run());
                 Assert::IsTrue(state.terminated);
                 state.waitResult = WAIT_TIMEOUT;
-                Assert::AreEqual<DWORD>(ERROR_GEN_FAILURE, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_GEN_FAILURE, Run());
                 Assert::IsTrue(state.terminated);
                 state.waitResult = WAIT_OBJECT_0;
                 state.exitQuerySucceeds = false;
-                Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, CmdNotFoundScripts::RunPowerShellScript(L""));
+                Assert::AreEqual<DWORD>(ERROR_ACCESS_DENIED, Run());
                 Assert::IsFalse(state.terminated);
             }
 
-            TEST_METHOD (SearchPathDiscoversDisposableCustomPowerShell)
+            TEST_METHOD (MediumWorkerRequiresMediumParentAndChild)
             {
-                const auto directory = std::filesystem::current_path() / (L"CmdNotFound Path " + std::to_wstring(GetCurrentProcessId()) + L" " + std::to_wstring(GetTickCount64()));
-                const auto executable = directory / L"pwsh.exe";
-                Assert::IsTrue(CreateDirectoryW(directory.c_str(), nullptr) != FALSE);
-                auto cleanup = wil::scope_exit([&] {
-                    DeleteFileW(executable.c_str());
-                    RemoveDirectoryW(directory.c_str());
-                });
-                wil::unique_handle file(CreateFileW(executable.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-                Assert::IsTrue(file.is_valid());
-                file.reset();
-                const auto length = GetEnvironmentVariableW(L"PATH", nullptr, 0);
-                std::wstring originalPath(length, L'\0');
-                if (length)
-                    originalPath.resize(GetEnvironmentVariableW(L"PATH", originalPath.data(), length));
-                auto restore = wil::scope_exit([&] { SetEnvironmentVariableW(L"PATH", length ? originalPath.c_str() : nullptr); });
-                Assert::IsTrue(SetEnvironmentVariableW(L"PATH", directory.c_str()) != FALSE);
-                state.useRealSearch = true;
-                Assert::AreEqual<DWORD>(37, CmdNotFoundScripts::RunPowerShellScript(L"-NoProfile"));
-                Assert::AreEqual(executable.wstring(), state.launchedExecutable);
+                const auto caller = process_security::GetProcessSecurityContext(GetCurrentProcess());
+                for (const DWORD integrity : { SECURITY_MANDATORY_LOW_RID, SECURITY_MANDATORY_HIGH_RID })
+                {
+                    state.parent.integrity = integrity;
+                    Assert::ExpectException<winrt::hresult_error>([&] {
+                        process_security::StartNonElevated(caller, state.executable, L"", nullptr, true);
+                    });
+                    Assert::IsFalse(state.resumed);
+                    state.parent = {};
+                    state.child.integrity = integrity;
+                    Assert::ExpectException<winrt::hresult_error>([&] {
+                        process_security::StartNonElevated(caller, state.executable, L"", nullptr, true);
+                    });
+                    Assert::IsTrue(state.terminated);
+                    Assert::IsFalse(state.resumed);
+                    state.parent.integrity = integrity;
+                    Assert::AreEqual<DWORD>(37, Run());
+                    state.parent = {};
+                    state.child = {};
+                }
+                auto process = process_security::StartNonElevated(caller, state.executable, L"", nullptr, true);
+                Assert::IsNotNull(process.hProcess);
+                Assert::IsTrue(state.resumed);
+                Assert::IsFalse(state.terminated);
             }
     };
 }

@@ -1,6 +1,6 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
 #include "pch.h"
-#include "PowerShellScriptRunner.h"
+#include <common/utils/non_elevated_process.h>
 
 #include <filesystem>
 #include <string>
@@ -39,6 +39,36 @@ const static wchar_t* MODULE_DESC = L"A module that detects an error thrown by a
 
 inline const std::wstring ModuleKey = L"CmdNotFound";
 
+namespace
+{
+    DWORD RunPowerShellScript(const std::wstring& arguments)
+    {
+        try
+        {
+            const DWORD length = SearchPathW(nullptr, L"pwsh.exe", nullptr, 0, nullptr, nullptr);
+            if (!length)
+                throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"PowerShell executable lookup failed.");
+            std::wstring executable(length, L'\0');
+            const DWORD written = SearchPathW(nullptr, L"pwsh.exe", nullptr, length, executable.data(), nullptr);
+            if (!written)
+                throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()), L"PowerShell executable lookup failed.");
+            if (written >= length)
+                throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER), L"PowerShell executable path buffer is too small.");
+            executable.resize(written);
+            const auto exitCode = process_security::RunNonElevatedAndWait(executable, arguments);
+            if (exitCode)
+                Logger::error("PowerShell child exited with code {}.", exitCode);
+            return exitCode;
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            Logger::error(L"PowerShell script could not complete (HRESULT {}): {}", error.code().value, error.message());
+            return HRESULT_FACILITY(error.code().value) == FACILITY_WIN32 ? HRESULT_CODE(error.code().value) :
+                                                                          static_cast<DWORD>(error.code().value);
+        }
+    }
+}
+
 class CmdNotFound : public PowertoyModuleIface
 {
     std::wstring app_name;
@@ -52,7 +82,7 @@ private:
         auto module_path = get_module_folderpath();
 
         const auto arguments = L"-NoProfile -NonInteractive -NoLogo -WindowStyle Hidden -ExecutionPolicy Unrestricted -File \"" + module_path + L"\\WinUI3Apps\\Assets\\Settings\\Scripts\\EnableModule.ps1\" -scriptPath \"" + module_path + L"\"";
-        const DWORD ret = CmdNotFoundScripts::RunPowerShellScript(arguments);
+        const DWORD ret = RunPowerShellScript(arguments);
 
         if (ret != 0)
         {
@@ -70,7 +100,7 @@ private:
         auto module_path = get_module_folderpath();
 
         const auto arguments = L"-NoProfile -NonInteractive -NoLogo -WindowStyle Hidden -ExecutionPolicy Unrestricted -File \"" + module_path + L"\\WinUI3Apps\\Assets\\Settings\\Scripts\\DisableModule.ps1\"";
-        const DWORD ret = CmdNotFoundScripts::RunPowerShellScript(arguments);
+        const DWORD ret = RunPowerShellScript(arguments);
 
         if (ret != 0)
         {

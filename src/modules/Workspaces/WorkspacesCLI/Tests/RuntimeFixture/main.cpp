@@ -705,6 +705,8 @@ namespace
         auto policy = IPCHelper::SessionPeer(owner);
         policy.expectedDirectory = std::filesystem::path(policy.expectedDirectory).parent_path().wstring();
         const auto id = WorkspacesCli::NormalizeId(operation);
+        wil::unique_handle shown(OpenEventW(SYNCHRONIZE, FALSE, (L"Local\\WorkspacesFixtureWarningShown-" + id).c_str()));
+        Check(static_cast<bool>(shown));
         IPCHelper ui(IPCHelperStrings::UIPipeName + id, IPCHelperStrings::LauncherUIPipeName + id);
         ui.SetCallback([&](const std::wstring& text) {
             const auto message = json::JsonObject::Parse(text);
@@ -712,8 +714,9 @@ namespace
                 return;
             const std::wstring request{ message.GetNamedString(L"requestId") };
             ui.send(L"{\"type\":\"warning-shown\",\"requestId\":\"" + request + L"\"}");
-            ui.send(L"{\"type\":\"elevation-response\",\"requestId\":\"" + request +
-                    L"\",\"choice\":\"" + (message.GetNamedString(L"appName") == L"run" ? L"run" : L"skip") + L"\"}");
+            if (WaitForSingleObject(shown.get(), 4000) == WAIT_OBJECT_0)
+                ui.send(L"{\"type\":\"elevation-response\",\"requestId\":\"" + request +
+                        L"\",\"choice\":\"" + (message.GetNamedString(L"appName") == L"run" ? L"run" : L"skip") + L"\"}");
         });
         ui.Start(policy);
         Check(ui.WaitForReady(10000));
@@ -761,8 +764,9 @@ namespace
         const auto id = WorkspacesCli::NormalizeId(operationText);
         PendingLaunchApproval approval;
         Check(approval.Begin(requestText));
+        wil::unique_handle shown(CreateEventW(nullptr, TRUE, FALSE, (L"Local\\WorkspacesFixtureWarningShown-" + id).c_str()));
         wil::unique_handle decided(CreateEventW(nullptr, TRUE, FALSE, nullptr));
-        Check(static_cast<bool>(decided));
+        Check(shown && decided);
         LauncherUIHelper* published = nullptr;
         LauncherUIHelper ui([&](const std::wstring& text) {
             const auto message = LauncherUiMessage::Parse(text);
@@ -775,7 +779,10 @@ namespace
                 SetEvent(decided.get());
             }
             else if (message->type == LauncherUiMessage::Type::WarningShown)
-                approval.Acknowledge(message->requestId);
+            {
+                if (approval.Acknowledge(message->requestId))
+                    SetEvent(shown.get());
+            }
             else if (approval.Complete(message->requestId, message->decision))
                 SetEvent(decided.get());
         },

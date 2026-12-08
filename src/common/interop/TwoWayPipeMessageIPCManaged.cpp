@@ -30,6 +30,10 @@ namespace winrt::PowerToys::Interop::implementation
     }
     void TwoWayPipeMessageIPCManaged::StartWithPeer(uint32_t processId, hstring const& directory, array_view<hstring const> executableNames)
     {
+        if (!_pipe->can_start())
+        {
+            throw hresult_illegal_method_call(L"The pipe transport has already been started or stopped");
+        }
         if (!processId || directory.empty() || executableNames.empty())
         {
             throw hresult_invalid_argument(L"A pipe peer process and image identity are required");
@@ -94,8 +98,11 @@ namespace winrt::PowerToys::Interop::implementation
             WaitNamedPipeW(_outputPipeName.c_str(), 20);
             Sleep(20);
         }
+        if (!_pipe->try_start(nullptr, policy))
+        {
+            throw hresult_illegal_method_call(L"The pipe transport has already been started or stopped");
+        }
         _peerProcess = std::move(peer);
-        _pipe->start(nullptr, policy);
     }
     void TwoWayPipeMessageIPCManaged::End()
     {

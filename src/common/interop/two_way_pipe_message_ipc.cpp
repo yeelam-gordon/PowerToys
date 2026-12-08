@@ -199,6 +199,16 @@ void TwoWayPipeMessageIPC::start(HANDLE _restricted_pipe_token, const interop_au
     impl->start(_restricted_pipe_token, caller_policy);
 }
 
+bool TwoWayPipeMessageIPC::can_start() const
+{
+    return impl->can_start();
+}
+
+bool TwoWayPipeMessageIPC::try_start(HANDLE _restricted_pipe_token, const interop_auth::CallerPolicy& caller_policy)
+{
+    return impl->try_start(_restricted_pipe_token, caller_policy);
+}
+
 void TwoWayPipeMessageIPC::end()
 {
     impl->end();
@@ -250,10 +260,21 @@ void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::start(HANDLE _restricted_pi
 
 void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::start(HANDLE _restricted_pipe_token, const interop_auth::CallerPolicy& _caller_policy)
 {
+    try_start(_restricted_pipe_token, _caller_policy);
+}
+
+bool TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::can_start()
+{
+    std::scoped_lock lock(lifecycle_mutex);
+    return lifecycle_state == LifecycleState::NotStarted;
+}
+
+bool TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::try_start(HANDLE _restricted_pipe_token, const interop_auth::CallerPolicy& _caller_policy)
+{
     std::scoped_lock lock(lifecycle_mutex);
     if (lifecycle_state != LifecycleState::NotStarted)
     {
-        return;
+        return false;
     }
 
     // Start threads inline (do not chain into the legacy overload, which would clear the policy).
@@ -274,6 +295,7 @@ void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::start(HANDLE _restricted_pi
         lifecycle_stopped.notify_all();
         throw;
     }
+    return true;
 }
 
 void TwoWayPipeMessageIPC::TwoWayPipeMessageIPCImpl::end()

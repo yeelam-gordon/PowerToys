@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <WorkspacesLib/WorkspacesData.h>
 #include <WorkspacesLib/IPCHelper.h>
 #include <WorkspacesLib/SignatureVerification.h>
@@ -24,7 +25,7 @@ private:
     std::wstring m_operationId;
     bool m_confirmationOnly = false;
     bool m_launchAttempted = false;
-    bool m_ready = false;
+    std::atomic<bool> m_ready{ false };
     wil::unique_handle m_process;
     std::function<void(const std::wstring&)> m_ipcCallback;
     std::unique_ptr<IPCHelper> m_ipcHelper;

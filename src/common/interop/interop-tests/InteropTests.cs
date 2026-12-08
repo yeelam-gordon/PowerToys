@@ -81,6 +81,27 @@ namespace Microsoft.Interop.Tests
 
 #if DEBUG
         [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void PeerBoundStartRejectsAnAlreadyStartedOrStoppedTransport(bool start)
+        {
+            const int illegalMethodCall = unchecked((int)0x8000000E);
+            if (start)
+            {
+                ClientPipe.Start();
+            }
+            else
+            {
+                ClientPipe.End();
+            }
+
+            var executable = Environment.ProcessPath;
+            var error = Assert.Throws<Exception>(() =>
+                ClientPipe.StartWithPeer((uint)Environment.ProcessId, Path.GetDirectoryName(executable), new[] { Path.GetFileName(executable) }));
+            Assert.AreEqual(illegalMethodCall, error.HResult);
+        }
+
+        [TestMethod]
         public void PeerBoundStartExchangesMessagesWithTheExpectedOwner()
         {
             using var received = new AutoResetEvent(false);

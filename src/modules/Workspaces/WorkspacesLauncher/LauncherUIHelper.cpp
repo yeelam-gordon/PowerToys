@@ -51,6 +51,7 @@ void LauncherUIHelper::SetCallback(std::function<void(const std::wstring&)> call
 
 void LauncherUIHelper::Close()
 {
+    m_ready = false;
     if (m_process && WaitForSingleObject(m_process.get(), 1000) == WAIT_TIMEOUT)
     {
         Logger::info(L"Stopping WorkspacesLauncherUI with pid {}", m_processId);
@@ -152,7 +153,7 @@ void LauncherUIHelper::AcknowledgeCancellation() const
 
 void LauncherUIHelper::UpdateLaunchStatus(WorkspacesData::LaunchingAppStateMap launchedApps) const
 {
-    if (m_confirmationOnly || !m_ipcHelper)
+    if (m_confirmationOnly || !m_ready)
         return;
     WorkspacesData::AppLaunchData appData;
     appData.launcherProcessID = GetCurrentProcessId();

@@ -8,11 +8,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <shellapi.h>
 #include <string>
 #include <vector>
 
 #include <common/updating/configBackup.h>
 #include <common/updating/updateLifecycle.h>
+#include <Update/VerifiedUpdaterCopy.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -79,6 +81,71 @@ namespace UpdatingUnitTests
 
     private:
         fs::path m_path;
+    };
+
+    TEST_CLASS(VerifiedUpdaterCopyTests)
+    {
+    public:
+        TEST_METHOD(HoldsVerifiedCopyUntilReleased)
+        {
+            TempDir dir;
+            dir.WriteFile(L"source.dat", "updater");
+            const auto temp = dir.path() / L"launch directory";
+            fs::create_directory(temp);
+            {
+                const auto copy = updating::VerifiedUpdaterCopy::Create(dir.path() / L"source.dat", temp, L"copy.dat");
+                Assert::IsTrue(copy.has_value());
+                Assert::IsTrue(dir.ReadFile(L"launch directory\\copy.dat") == "updater");
+
+                const HANDLE writer = CreateFileW(copy->Path().c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (writer != INVALID_HANDLE_VALUE)
+                {
+                    CloseHandle(writer);
+                    Assert::Fail(L"The verified copy was still writable.");
+                }
+                Assert::AreEqual(DWORD{ ERROR_SHARING_VIOLATION }, GetLastError());
+                Assert::IsFalse(MoveFileW(copy->Path().c_str(), (temp / L"renamed.dat").c_str()));
+            }
+            Assert::IsTrue(MoveFileW((temp / L"copy.dat").c_str(), (temp / L"renamed.dat").c_str()));
+        }
+
+        TEST_METHOD(DoesNotReuseAnExistingDestination)
+        {
+            TempDir dir;
+            dir.WriteFile(L"source.dat", "updater");
+            dir.WriteFile(L"copy.dat", "other file");
+            Assert::IsFalse(updating::VerifiedUpdaterCopy::Create(dir.path() / L"source.dat", dir.path(), L"copy.dat").has_value());
+            Assert::IsTrue(dir.ReadFile(L"copy.dat") == "other file");
+        }
+
+        TEST_METHOD(WindowsStartsTheHeldCopy)
+        {
+            TempDir dir;
+            const auto temp = dir.path() / L"launch directory";
+            fs::create_directory(temp);
+            wchar_t systemDirectory[MAX_PATH]{};
+            const auto length = GetSystemDirectoryW(systemDirectory, ARRAYSIZE(systemDirectory));
+            Assert::IsTrue(length != 0 && length < ARRAYSIZE(systemDirectory));
+            const auto copy = updating::VerifiedUpdaterCopy::Create(fs::path(systemDirectory) / L"cmd.exe", temp, L"consumer.exe");
+            Assert::IsTrue(copy.has_value());
+
+            SHELLEXECUTEINFOW launch{ sizeof(launch) };
+            launch.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
+            launch.lpFile = copy->Path().c_str();
+            launch.lpParameters = L"/d /c exit 37";
+            launch.nShow = SW_HIDE;
+            if (!ShellExecuteExW(&launch))
+            {
+                const auto error = GetLastError();
+                Assert::Fail((L"ShellExecuteExW failed: " + std::to_wstring(error)).c_str());
+            }
+            const std::unique_ptr<void, decltype(&CloseHandle)> processHandle{ launch.hProcess, CloseHandle };
+            Assert::AreEqual(DWORD{ WAIT_OBJECT_0 }, WaitForSingleObject(processHandle.get(), 10000));
+            DWORD exitCode = 0;
+            Assert::IsTrue(!!GetExitCodeProcess(processHandle.get(), &exitCode));
+            Assert::AreEqual(DWORD{ 37 }, exitCode);
+        }
     };
 
     TEST_CLASS(IsJsonFileCorruptedTests)

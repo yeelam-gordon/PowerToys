@@ -54,6 +54,7 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="VerifiedUpdaterCopy.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>

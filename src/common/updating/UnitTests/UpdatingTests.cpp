@@ -104,6 +104,7 @@ namespace UpdatingUnitTests
                     CloseHandle(writer);
                     Assert::Fail(L"The verified copy was still writable.");
                 }
+                Assert::AreEqual(DWORD{ ERROR_SHARING_VIOLATION }, GetLastError());
                 Assert::IsFalse(MoveFileW(copy->Path().c_str(), (temp / L"renamed.dat").c_str()));
             }
             Assert::IsTrue(MoveFileW((temp / L"copy.dat").c_str(), (temp / L"renamed.dat").c_str()));

@@ -89,7 +89,7 @@ std::optional<updating::VerifiedUpdaterCopy> CopySelfToTempDir()
     const auto tempDirectory = fs::temp_directory_path(error);
     if (error)
     {
-        Logger::error(L"Couldn't locate the temporary updater directory: {}", error.value());
+        Logger::error("Couldn't locate the temporary updater directory: {} ({})", error.message(), error.value());
         return std::nullopt;
     }
 
@@ -97,7 +97,7 @@ std::optional<updating::VerifiedUpdaterCopy> CopySelfToTempDir()
                                                       L"PowerToys.Update." + std::to_wstring(GetCurrentProcessId()) + L".exe");
     if (!copy)
     {
-        Logger::error(L"Couldn't create and verify the temporary updater copy");
+        Logger::error(L"Couldn't create and verify the temporary updater copy in '{}'", tempDirectory.native());
     }
     return copy;
 }

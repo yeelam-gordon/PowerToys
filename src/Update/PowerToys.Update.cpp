@@ -228,17 +228,17 @@ bool InstallNewVersionStage1(fs::path installer)
 
         const std::wstring arguments = updating::BuildStage2Arguments(
             UPDATE_NOW_LAUNCH_STAGE2, installer, fs::path(installDir));
-        std::wstring commandLine = L"\"" + copy_in_temp->Path().native() + L"\" " + arguments;
-        STARTUPINFOW startup{ sizeof(startup) };
-        PROCESS_INFORMATION process{};
-        if (!CreateProcessW(copy_in_temp->Path().c_str(), commandLine.data(), nullptr, nullptr, FALSE,
-                            0, nullptr, nullptr, &startup, &process))
+        SHELLEXECUTEINFOW sei{ sizeof(sei) };
+        sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        sei.lpFile = copy_in_temp->Path().c_str();
+        sei.lpParameters = arguments.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+
+        if (!ShellExecuteExW(&sei))
         {
             Logger::error(L"Couldn't start the verified temporary updater: {}", GetLastError());
             return false;
         }
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
         return true;
     }
     else

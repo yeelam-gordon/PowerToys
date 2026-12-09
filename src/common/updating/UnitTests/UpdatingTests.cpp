@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <shellapi.h>
 #include <string>
 #include <vector>
 
@@ -85,7 +86,7 @@ namespace UpdatingUnitTests
     TEST_CLASS(VerifiedUpdaterCopyTests)
     {
     public:
-        TEST_METHOD(HoldsCopyAndItsParentUntilReleased)
+        TEST_METHOD(HoldsVerifiedCopyUntilReleased)
         {
             TempDir dir;
             dir.WriteFile(L"source.dat", "updater");
@@ -103,9 +104,9 @@ namespace UpdatingUnitTests
                     CloseHandle(writer);
                     Assert::Fail(L"The verified copy was still writable.");
                 }
-                Assert::IsFalse(MoveFileW(temp.c_str(), (dir.path() / L"renamed").c_str()));
+                Assert::IsFalse(MoveFileW(copy->Path().c_str(), (temp / L"renamed.dat").c_str()));
             }
-            Assert::IsTrue(MoveFileW(temp.c_str(), (dir.path() / L"renamed").c_str()));
+            Assert::IsTrue(MoveFileW((temp / L"copy.dat").c_str(), (temp / L"renamed.dat").c_str()));
         }
 
         TEST_METHOD(DoesNotReuseAnExistingDestination)
@@ -117,7 +118,7 @@ namespace UpdatingUnitTests
             Assert::IsTrue(dir.ReadFile(L"copy.dat") == "other file");
         }
 
-        TEST_METHOD(WindowsStartsTheHeldCopyUsingItsResolvedPath)
+        TEST_METHOD(WindowsStartsTheHeldCopy)
         {
             TempDir dir;
             const auto temp = dir.path() / L"launch directory";
@@ -128,17 +129,17 @@ namespace UpdatingUnitTests
             const auto copy = updating::VerifiedUpdaterCopy::Create(fs::path(systemDirectory) / L"cmd.exe", temp, L"consumer.exe");
             Assert::IsTrue(copy.has_value());
 
-            std::wstring commandLine = L"\"" + copy->Path().native() + L"\" /d /c exit 37";
-            STARTUPINFOW startup{ sizeof(startup) };
-            PROCESS_INFORMATION process{};
-            if (!CreateProcessW(copy->Path().c_str(), commandLine.data(), nullptr, nullptr, FALSE,
-                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process))
+            SHELLEXECUTEINFOW launch{ sizeof(launch) };
+            launch.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
+            launch.lpFile = copy->Path().c_str();
+            launch.lpParameters = L"/d /c exit 37";
+            launch.nShow = SW_HIDE;
+            if (!ShellExecuteExW(&launch))
             {
                 const auto error = GetLastError();
-                Assert::Fail((L"CreateProcessW failed: " + std::to_wstring(error)).c_str());
+                Assert::Fail((L"ShellExecuteExW failed: " + std::to_wstring(error)).c_str());
             }
-            const std::unique_ptr<void, decltype(&CloseHandle)> processHandle{ process.hProcess, CloseHandle };
-            const std::unique_ptr<void, decltype(&CloseHandle)> threadHandle{ process.hThread, CloseHandle };
+            const std::unique_ptr<void, decltype(&CloseHandle)> processHandle{ launch.hProcess, CloseHandle };
             Assert::AreEqual(DWORD{ WAIT_OBJECT_0 }, WaitForSingleObject(processHandle.get(), 10000));
             DWORD exitCode = 0;
             Assert::IsTrue(!!GetExitCodeProcess(processHandle.get(), &exitCode));

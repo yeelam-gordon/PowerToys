@@ -22,10 +22,10 @@ namespace updating
         };
         using FileHandle = std::unique_ptr<void, CloseFile>;
 
-        static FileHandle OpenForVerification(const std::filesystem::path& path)
+        static FileHandle OpenForVerification(const std::filesystem::path& path, DWORD flags = 0)
         {
             const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                            FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                                            FILE_FLAG_SEQUENTIAL_SCAN | flags, nullptr);
             return FileHandle{ file == INVALID_HANDLE_VALUE ? nullptr : file };
         }
 
@@ -42,7 +42,7 @@ namespace updating
                 return std::nullopt;
             }
 
-            copy.m_file = OpenForVerification(copy.m_path);
+            copy.m_file = OpenForVerification(copy.m_path, FILE_FLAG_OPEN_REPARSE_POINT);
             FILE_ATTRIBUTE_TAG_INFO attributes{};
             if (!copy.m_file ||
                 !GetFileInformationByHandleEx(copy.m_file.get(), FileAttributeTagInfo, &attributes, sizeof(attributes)) ||

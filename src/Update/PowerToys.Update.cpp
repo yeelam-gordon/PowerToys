@@ -229,7 +229,7 @@ bool InstallNewVersionStage1(fs::path installer)
         const std::wstring arguments = updating::BuildStage2Arguments(
             UPDATE_NOW_LAUNCH_STAGE2, installer, fs::path(installDir));
         SHELLEXECUTEINFOW sei{ sizeof(sei) };
-        sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
         sei.lpFile = copy_in_temp->Path().c_str();
         sei.lpParameters = arguments.c_str();
         sei.nShow = SW_SHOWNORMAL;
@@ -237,6 +237,12 @@ bool InstallNewVersionStage1(fs::path installer)
         if (!ShellExecuteExW(&sei))
         {
             Logger::error(L"Couldn't start the verified temporary updater: {}", GetLastError());
+            return false;
+        }
+        const wil::unique_handle stage2Process{ sei.hProcess };
+        if (!stage2Process)
+        {
+            Logger::error(L"Temporary updater launch did not return a process handle");
             return false;
         }
         return true;

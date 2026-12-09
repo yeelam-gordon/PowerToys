@@ -14,6 +14,7 @@
 
 namespace updating
 {
+    // Keeps a byte-for-byte match of the source updater open; does not check Authenticode trust.
     class VerifiedUpdaterCopy
     {
         struct CloseFile

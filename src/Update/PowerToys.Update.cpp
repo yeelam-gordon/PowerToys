@@ -6,6 +6,7 @@
 #include "Generated Files/resource.h"
 
 #include <Windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <filesystem>
@@ -93,8 +94,17 @@ std::optional<updating::VerifiedUpdaterCopy> CopySelfToTempDir()
         return std::nullopt;
     }
 
+    GUID copyId{};
+    wchar_t copyIdText[39]{};
+    const HRESULT result = CoCreateGuid(&copyId);
+    if (FAILED(result) || StringFromGUID2(copyId, copyIdText, ARRAYSIZE(copyIdText)) == 0)
+    {
+        Logger::error(L"Couldn't generate a filename for the temporary updater copy");
+        return std::nullopt;
+    }
+
     auto copy = updating::VerifiedUpdaterCopy::Create(get_module_filename(), tempDirectory,
-                                                      L"PowerToys.Update." + std::to_wstring(GetCurrentProcessId()) + L".exe");
+                                                      std::wstring(L"PowerToys.Update.") + copyIdText + L".exe");
     if (!copy)
     {
         Logger::error(L"Couldn't create and verify the temporary updater copy in '{}'", tempDirectory.native());

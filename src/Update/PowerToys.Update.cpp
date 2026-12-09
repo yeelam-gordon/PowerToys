@@ -33,6 +33,7 @@
 #include <winrt/Windows.Storage.h>
 #include <Msi.h>
 
+#include "VerifiedUpdaterCopy.h"
 #include "../runner/tray_icon.h"
 #include "../runner/UpdateUtils.h"
 
@@ -80,19 +81,25 @@ void CleanupStaleTempUpdaters()
     }
 }
 
-std::optional<fs::path> CopySelfToTempDir()
+std::optional<updating::VerifiedUpdaterCopy> CopySelfToTempDir()
 {
     CleanupStaleTempUpdaters();
 
     std::error_code error;
-    auto dst_path = fs::temp_directory_path() / (L"PowerToys.Update." + std::to_wstring(GetCurrentProcessId()) + L".exe");
-    fs::copy_file(get_module_filename(), dst_path, fs::copy_options::overwrite_existing, error);
+    const auto tempDirectory = fs::temp_directory_path(error);
     if (error)
     {
+        Logger::error(L"Couldn't locate the temporary updater directory: {}", error.value());
         return std::nullopt;
     }
 
-    return dst_path;
+    auto copy = updating::VerifiedUpdaterCopy::Create(get_module_filename(), tempDirectory,
+                                                      L"PowerToys.Update." + std::to_wstring(GetCurrentProcessId()) + L".exe");
+    if (!copy)
+    {
+        Logger::error(L"Couldn't create and verify the temporary updater copy");
+    }
+    return copy;
 }
 
 // The installer filename read from UpdateState.json is validated by
@@ -219,15 +226,20 @@ bool InstallNewVersionStage1(fs::path installer)
         // Pass the install directory so Stage 2 can relaunch PowerToys after install
         const std::wstring installDir = get_module_folderpath();
 
-        std::wstring arguments = updating::BuildStage2Arguments(
+        const std::wstring arguments = updating::BuildStage2Arguments(
             UPDATE_NOW_LAUNCH_STAGE2, installer, fs::path(installDir));
-        SHELLEXECUTEINFOW sei{ sizeof(sei) };
-        sei.fMask = { SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC };
-        sei.lpFile = copy_in_temp->c_str();
-        sei.nShow = SW_SHOWNORMAL;
-
-        sei.lpParameters = arguments.c_str();
-        return ShellExecuteExW(&sei) == TRUE;
+        std::wstring commandLine = L"\"" + copy_in_temp->Path().native() + L"\" " + arguments;
+        STARTUPINFOW startup{ sizeof(startup) };
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(copy_in_temp->Path().c_str(), commandLine.data(), nullptr, nullptr, FALSE,
+                            0, nullptr, nullptr, &startup, &process))
+        {
+            Logger::error(L"Couldn't start the verified temporary updater: {}", GetLastError());
+            return false;
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return true;
     }
     else
     {

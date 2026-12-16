@@ -40,7 +40,8 @@ public partial class BookmarkResolverTests
         File.WriteAllText(Path.Combine(_testDirPath, "app.exe"), "This is a test text file.");
     }
 
-    internal static void RemoveTestFiles()
+    [ClassCleanup]
+    public static void ClassCleanup()
     {
         if (Directory.Exists(_testDirPath))
         {

@@ -30,19 +30,12 @@ public class CommandLineHelperTests
         File.WriteAllText(_tempTestFile, "test");
     }
 
-    [AssemblyCleanup]
-    public static void CleanupTestFiles()
+    [ClassCleanup]
+    public static void ClassCleanup()
     {
-        try
+        if (Directory.Exists(_tempTestDir))
         {
-            BookmarkResolverTests.RemoveTestFiles();
-        }
-        finally
-        {
-            if (Directory.Exists(_tempTestDir))
-            {
-                Directory.Delete(_tempTestDir, true);
-            }
+            Directory.Delete(_tempTestDir, true);
         }
     }
 

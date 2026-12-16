@@ -4,6 +4,7 @@
 
   <PropertyGroup>
     <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
     <IsPackable>false</IsPackable>
@@ -21,6 +22,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Peek.FilePreviewer\Peek.FilePreviewer.csproj" />
+    <PRIResource Include="..\Peek.UI\Strings\en-US\Resources.resw" Link="Strings\en-US\Resources.resw" />
   </ItemGroup>
+
+  <!-- Peek.Common opens the UI resource index by name even in the test host. -->
+  <Target Name="StagePeekResources" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pri" DestinationFiles="$(TargetDir)PowerToys.Peek.UI.pri" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

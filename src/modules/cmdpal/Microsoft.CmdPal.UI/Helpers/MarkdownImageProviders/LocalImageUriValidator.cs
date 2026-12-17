@@ -23,23 +23,13 @@ internal static class LocalImageUriValidator
             return true;
         }
 
-        if (!parsedUri.Scheme.Equals(Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (parsedUri.IsUnc || !string.IsNullOrEmpty(parsedUri.Host))
+        if (!parsedUri.IsFile || parsedUri.IsUnc || !string.IsNullOrEmpty(parsedUri.Host))
         {
             return false;
         }
 
         var candidatePath = parsedUri.LocalPath;
-        if (string.IsNullOrWhiteSpace(candidatePath) ||
-            candidatePath.Contains('\0', StringComparison.Ordinal) ||
-            !Path.IsPathFullyQualified(candidatePath) ||
-            Path.GetPathRoot(candidatePath) is not { Length: 3 } root ||
-            root.StartsWith('\\') ||
-            root.StartsWith('/'))
+        if (!Path.IsPathFullyQualified(candidatePath) || candidatePath[0] is '\\' or '/')
         {
             return false;
         }

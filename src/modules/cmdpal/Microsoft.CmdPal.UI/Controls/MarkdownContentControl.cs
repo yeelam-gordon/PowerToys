@@ -78,6 +78,7 @@ public sealed partial class MarkdownContentControl : ContentControl
             ContentMarkdownViewModel markdown => markdown.Body,
             _ => null,
         };
+
         // Let the owning XAML binding track Body across unload/reload. Source and
         // Body bindings can update in either order; never render another source's
         // text using the previous source's image policy.

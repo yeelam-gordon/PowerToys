@@ -67,8 +67,9 @@ namespace MouseWithoutBorders.Class
 
     internal class TcpSk : IDisposable
     {
-        public TcpSk(bool isClient, Socket s, SocketStatus status, string machineName, IPAddress address = null)
+        public TcpSk(SocketStuff owner, bool isClient, Socket s, SocketStatus status, string machineName, IPAddress address = null)
         {
+            Owner = owner;
             IsClient = isClient;
             BackingSocket = s;
             Status = status;
@@ -90,6 +91,17 @@ namespace MouseWithoutBorders.Class
         public uint MachineId { get; set; }
 
         public IPAddress Address { get; set; }
+
+        internal SocketStuff Owner { get; }
+
+        internal (string Name, ID Id)? EstablishedPeer { get; private set; }
+
+        internal bool CleanupCompleted { get; set; }
+
+        internal void RecordEstablishedPeer(string machineName, ID machineId)
+        {
+            EstablishedPeer ??= (machineName, machineId);
+        }
 
         private Stream encryptedStream;
         private Stream decryptedStream;
@@ -158,12 +170,7 @@ namespace MouseWithoutBorders.Class
         internal const int CONNECT_TIMEOUT = 60000;
         private static readonly ConcurrentDictionary<string, int> FailedAttempt = new();
 
-        internal List<TcpSk> TcpSockets
-        {
-            get; private set;
-
-            // set { tcpSockets = value; }
-        }
+        internal List<TcpSk> TcpSockets { get; private set; } = new();
 
         internal int TcpPort
         {
@@ -175,8 +182,15 @@ namespace MouseWithoutBorders.Class
         private static bool firstRun;
         private readonly long connectTimeout;
         private static int restartCount;
+        private bool closing;
+
+        // Initialize bookkeeping without acquiring desktop ownership or starting listeners.
+        internal SocketStuff()
+        {
+        }
 
         internal SocketStuff(int port, bool byUser)
+            : this()
         {
             Logger.LogDebug("SocketStuff started.");
 
@@ -211,11 +225,6 @@ namespace MouseWithoutBorders.Class
 
             try
             {
-                lock (TcpSocketsLock)
-                {
-                    TcpSockets = new List<TcpSk>();
-                }
-
                 bool dummy1 = Setting.Values.MatrixOneRow; // Reading from reg to variable
                 dummy1 = Setting.Values.MatrixCircle;
 
@@ -355,6 +364,11 @@ namespace MouseWithoutBorders.Class
 
         internal void Close(bool sentWait)
         {
+            lock (TcpSocketsLock)
+            {
+                closing = true;
+            }
+
             try
             {
                 if (!Common.RunOnScrSaverDesktop)
@@ -1258,7 +1272,19 @@ namespace MouseWithoutBorders.Class
             return !string.IsNullOrEmpty(policyMappings) || !string.IsNullOrEmpty(userMappings);
         }
 
-        private void MainTCPRoutine(TcpSk tcp, string machineName, bool isClient)
+        internal void MainTCPRoutine(TcpSk tcp, string machineName, bool isClient)
+        {
+            try
+            {
+                RunTcpConnection(tcp, machineName, isClient);
+            }
+            finally
+            {
+                CompleteTcpConnection(tcp);
+            }
+        }
+
+        private void RunTcpConnection(TcpSk tcp, string machineName, bool isClient)
         {
             int packageCount = 0;
             DATA d;
@@ -1436,10 +1462,14 @@ namespace MouseWithoutBorders.Class
                                         return;
                                     }
 
-                                    packageCount = -1; // Trusted
+                                    if (!RecordEstablishedPeer(currentTcp, remoteMachine, remoteID))
+                                    {
+                                        currentSocket.Close();
+                                        return;
+                                    }
+
+                                    packageCount = -1; // Existing handshake completed.
                                     InvalidKeyFound = false;
-                                    currentTcp.MachineId = (uint)remoteID;
-                                    currentTcp.Status = SocketStatus.Connected;
                                     UpdateTcpSockets(currentTcp, SocketStatus.Connected);
                                     Logger.LogDebug("))))))))))))))) Machine got trusted: " + Logger.MaskName(remoteMachine) + ":" + Logger.MaskAddress(strIP) + ", Is client: " + isClient);
 
@@ -1557,10 +1587,63 @@ namespace MouseWithoutBorders.Class
                     break;
                 }
             }
+        }
 
-            if (remoteID != ID.NONE)
+        // Record the existing handshake outcome once for connection-close bookkeeping.
+        internal bool RecordEstablishedPeer(TcpSk tcp, string machineName, ID machineId)
+        {
+            lock (TcpSocketsLock)
             {
-                _ = MachineStuff.RemoveDeadMachines(remoteID);
+                if (closing || tcp.CleanupCompleted || !ReferenceEquals(tcp.Owner, this) ||
+                    !TcpSockets.Contains(tcp) || tcp.EstablishedPeer.HasValue)
+                {
+                    return false;
+                }
+
+                tcp.RecordEstablishedPeer(machineName, machineId);
+                tcp.MachineId = (uint)machineId;
+                tcp.Status = SocketStatus.Connected;
+                return true;
+            }
+        }
+
+        internal void CompleteTcpConnection(TcpSk tcp)
+        {
+            // Generation publication precedes the socket-list lock; never take these in reverse order.
+            lock (Common.SocketGenerationLock)
+            {
+                lock (TcpSocketsLock)
+                {
+                    if (!ReferenceEquals(tcp.Owner, this) || tcp.CleanupCompleted)
+                    {
+                        return;
+                    }
+
+                    tcp.CleanupCompleted = true;
+                    _ = TcpSockets.Remove(tcp);
+                    if (tcp.Status == SocketStatus.Connected)
+                    {
+                        tcp.Status = SocketStatus.ForceClosed;
+                    }
+
+                    if (closing || !ReferenceEquals(Common.Sk, this) ||
+                        tcp.EstablishedPeer is not { } peer || peer.Id == ID.NONE)
+                    {
+                        return;
+                    }
+
+                    bool hasOtherSession = TcpSockets.Any(other =>
+                        ReferenceEquals(other.Owner, this) &&
+                        !other.CleanupCompleted &&
+                        other.Status == SocketStatus.Connected &&
+                        other.EstablishedPeer is { } otherPeer &&
+                        otherPeer.Id == peer.Id &&
+                        string.Equals(otherPeer.Name, peer.Name, StringComparison.OrdinalIgnoreCase));
+                    if (!hasOtherSession)
+                    {
+                        _ = MachineStuff.MachinePool.SetMachineDisconnected(peer.Name, peer.Id);
+                    }
+                }
             }
         }
 
@@ -2027,7 +2110,7 @@ namespace MouseWithoutBorders.Class
         private TcpSk AddTcpSocket(bool isClient, Socket s, SocketStatus status, string machineName)
         {
             Common.CloseAnUnusedSocket();
-            TcpSk tcp = new(isClient, s, status, machineName);
+            TcpSk tcp = new(this, isClient, s, status, machineName);
 
             lock (TcpSocketsLock)
             {
@@ -2043,7 +2126,7 @@ namespace MouseWithoutBorders.Class
         private TcpSk AddTcpSocket(bool isClient, Socket s, SocketStatus status, string machineName, IPAddress ip)
         {
             Common.CloseAnUnusedSocket();
-            TcpSk tcp = new(isClient, s, status, machineName, ip);
+            TcpSk tcp = new(this, isClient, s, status, machineName, ip);
 
             lock (TcpSocketsLock)
             {

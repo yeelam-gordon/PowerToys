@@ -98,7 +98,7 @@ namespace MouseWithoutBorders.Class
         /// exception when we try to send the data using the socket.
         /// In this case we would want to remove the machine and move the Mouse control back to the host machine…
         /// </remarks>
-        internal bool SetMachineDisconnected(string machineName)
+        internal bool SetMachineDisconnected(string machineName, ID? expectedId = null)
         {
             lock (@lock)
             {
@@ -106,7 +106,7 @@ namespace MouseWithoutBorders.Class
                 CheckName(machineName);
                 for (int i = 0; i < list.Count; i++)
                 {
-                    if (NamesAreEqual(machineName, list[i].Name))
+                    if (NamesAreEqual(machineName, list[i].Name) && (!expectedId.HasValue || list[i].Id == expectedId.Value))
                     {
                         list[i] =
 

@@ -224,7 +224,21 @@ internal static class Common
         set => Common.hook = value;
     }
 
-    internal static SocketStuff Sk { get; set; }
+    internal static object SocketGenerationLock { get; } = new();
+
+    private static SocketStuff sk;
+
+    internal static SocketStuff Sk
+    {
+        get => Volatile.Read(ref sk);
+        set
+        {
+            lock (SocketGenerationLock)
+            {
+                Volatile.Write(ref sk, value);
+            }
+        }
+    }
 
     internal static FrmScreen MainForm { get; set; }
 

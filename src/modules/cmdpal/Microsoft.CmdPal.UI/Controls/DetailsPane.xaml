@@ -181,6 +181,7 @@
 
             <DataTemplate x:Key="DetailsMarkdownContentTemplate" x:DataType="viewModels:ContentMarkdownViewModel">
                 <cpcontrols:MarkdownContentControl
+                    Body="{x:Bind Body, Mode=OneWay}"
                     Source="{x:Bind}"
                     Themes="{StaticResource DefaultMarkdownThemeConfig}"
                     UseEmphasisExtras="True"
@@ -238,6 +239,7 @@
             Grid.Row="2"
             Margin="0,4,0,24"
             Background="Transparent"
+            Body="{x:Bind Details.Body, Mode=OneWay}"
             IsTabStop="False"
             Source="{x:Bind Details, Mode=OneWay}"
             Themes="{StaticResource DefaultMarkdownThemeConfig}"

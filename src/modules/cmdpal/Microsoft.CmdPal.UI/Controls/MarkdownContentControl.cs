@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.ComponentModel;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders;
 using Microsoft.CmdPal.UI.ViewModels;
@@ -17,7 +16,10 @@ namespace Microsoft.CmdPal.UI.Controls;
 public sealed partial class MarkdownContentControl : ContentControl
 {
     public static readonly DependencyProperty SourceProperty =
-        DependencyProperty.Register(nameof(Source), typeof(ExtensionObjectViewModel), typeof(MarkdownContentControl), new PropertyMetadata(null, OnSourceChanged));
+        DependencyProperty.Register(nameof(Source), typeof(ExtensionObjectViewModel), typeof(MarkdownContentControl), new PropertyMetadata(null, OnPresentationChanged));
+
+    public static readonly DependencyProperty BodyProperty =
+        DependencyProperty.Register(nameof(Body), typeof(string), typeof(MarkdownContentControl), new PropertyMetadata(string.Empty, OnPresentationChanged));
 
     public static readonly DependencyProperty ThemesProperty =
         DependencyProperty.Register(nameof(Themes), typeof(MarkdownThemes), typeof(MarkdownContentControl), new PropertyMetadata(null, OnPresentationChanged));
@@ -40,6 +42,12 @@ public sealed partial class MarkdownContentControl : ContentControl
         set => SetValue(ThemesProperty, value);
     }
 
+    public string Body
+    {
+        get => (string)GetValue(BodyProperty);
+        set => SetValue(BodyProperty, value);
+    }
+
     public bool UseEmphasisExtras
     {
         get => (bool)GetValue(UseEmphasisExtrasProperty);
@@ -56,53 +64,10 @@ public sealed partial class MarkdownContentControl : ContentControl
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         IsTabStop = false;
-        Loaded += (_, _) =>
-        {
-            Subscribe(Source);
-            Render();
-        };
-        Unloaded += (_, _) => Unsubscribe(Source);
-    }
-
-    private static void OnSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-    {
-        var control = (MarkdownContentControl)d;
-        control.Unsubscribe(e.OldValue as ExtensionObjectViewModel);
-        if (control.IsLoaded)
-        {
-            control.Subscribe(e.NewValue as ExtensionObjectViewModel);
-        }
-
-        control.Render();
     }
 
     private static void OnPresentationChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((MarkdownContentControl)d).Render();
-
-    private void Subscribe(ExtensionObjectViewModel? source)
-    {
-        Unsubscribe(source);
-        if (source is not null)
-        {
-            source.PropertyChanged += OnSourcePropertyChanged;
-        }
-    }
-
-    private void Unsubscribe(ExtensionObjectViewModel? source)
-    {
-        if (source is not null)
-        {
-            source.PropertyChanged -= OnSourcePropertyChanged;
-        }
-    }
-
-    private void OnSourcePropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (ReferenceEquals(sender, Source) && (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(DetailsViewModel.Body)))
-        {
-            Render();
-        }
-    }
 
     private void Render()
     {
@@ -113,7 +78,10 @@ public sealed partial class MarkdownContentControl : ContentControl
             ContentMarkdownViewModel markdown => markdown.Body,
             _ => null,
         };
-        if (body is null)
+        // Let the owning XAML binding track Body across unload/reload. Source and
+        // Body bindings can update in either order; never render another source's
+        // text using the previous source's image policy.
+        if (body is null || !string.Equals(body, Body, StringComparison.Ordinal))
         {
             Content = null;
             return;

@@ -36,7 +36,10 @@ internal static class LocalImageUriValidator
         var candidatePath = parsedUri.LocalPath;
         if (string.IsNullOrWhiteSpace(candidatePath) ||
             candidatePath.Contains('\0', StringComparison.Ordinal) ||
-            !IsLocalDrivePath(candidatePath))
+            !Path.IsPathFullyQualified(candidatePath) ||
+            Path.GetPathRoot(candidatePath) is not { Length: 3 } root ||
+            root.StartsWith('\\') ||
+            root.StartsWith('/'))
         {
             return false;
         }
@@ -44,15 +47,5 @@ internal static class LocalImageUriValidator
         uri = parsedUri;
         localPath = candidatePath;
         return true;
-    }
-
-    private static bool IsLocalDrivePath(string path)
-    {
-        // Reject UNC paths (\\server\share), device namespaces (\\.\, \\?\), and drive-relative paths (C:foo).
-        return path.Length >= 3 &&
-            char.IsAsciiLetter(path[0]) &&
-            path[1] == ':' &&
-            (path[2] == '\\' || path[2] == '/') &&
-            Path.IsPathFullyQualified(path);
     }
 }

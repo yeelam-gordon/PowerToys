@@ -16,12 +16,18 @@ internal sealed partial class LocalImageSourceProvider : IImageSourceProvider
 
     public bool ShouldUseThisProvider(string url)
     {
-        return LocalImageUriValidator.IsAllowedLocalUri(url);
+        if (Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out var uri) && uri.IsAbsoluteUri)
+        {
+            var scheme = uri.Scheme.ToLowerInvariant();
+            return scheme is "file" or "ms-appx" or "ms-appdata";
+        }
+
+        return false;
     }
 
     public async Task<ImageSourceInfo> GetImageSource(string url)
     {
-        if (!ShouldUseThisProvider(url))
+        if (!LocalImageUriValidator.IsAllowedLocalUri(url))
         {
             throw new ArgumentException("Not a local URL/path (file, ms-appx, ms-appdata).", nameof(url));
         }

@@ -14,11 +14,6 @@ internal sealed partial class ImageProvider : IImageProvider
 
     public async Task<Image> GetImage(string url)
     {
-        if (!_compositeProvider.ShouldUseThisProvider(url))
-        {
-            return new Image();
-        }
-
         try
         {
             ImageSourceFactory.Initialize();
@@ -37,14 +32,12 @@ internal sealed partial class ImageProvider : IImageProvider
         catch (Exception ex)
         {
             Logger.LogError($"Failed to provide an image from URI '{url}'", ex);
-            return new Image();
+            return null!;
         }
     }
 
     public bool ShouldUseThisProvider(string url)
     {
-        // Own every image request so rejected or unsupported URLs do not fall back
-        // to the Markdown renderer's default image loader.
-        return true;
+        return _compositeProvider.ShouldUseThisProvider(url);
     }
 }

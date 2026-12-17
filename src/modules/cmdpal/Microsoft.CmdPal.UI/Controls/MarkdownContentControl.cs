@@ -127,7 +127,7 @@ public sealed partial class MarkdownContentControl : ContentControl
         {
             Config = new MarkdownConfig
             {
-                Themes = Themes ?? MarkdownThemes.Default,
+                Themes = Themes ?? new MarkdownThemes(),
                 ImageProvider = new ImageProvider(MarkdownSourcePolicy.AllowsLocalImages(providerId)),
             },
             UseEmphasisExtras = UseEmphasisExtras,

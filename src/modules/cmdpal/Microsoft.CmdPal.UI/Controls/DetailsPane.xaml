@@ -9,6 +9,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extViews="using:Microsoft.CmdPal.UI.ExtViews.Controls"
     xmlns:help="using:Microsoft.CmdPal.UI.Helpers"
+    xmlns:markdownImageProviders="using:Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:viewModels="using:Microsoft.CmdPal.UI.ViewModels"
@@ -162,6 +163,11 @@
                 InlineCodeCornerRadius="2"
                 InlineCodeForeground="{StaticResource TextFillColorSecondaryBrush}"
                 InlineCodePadding="2,0,2,1" />
+            <markdownImageProviders:ImageProvider x:Key="ImageProvider" />
+            <tkcontrols:MarkdownConfig
+                x:Key="DefaultMarkdownConfig"
+                ImageProvider="{StaticResource ImageProvider}"
+                Themes="{StaticResource DefaultMarkdownThemeConfig}" />
 
             <StackLayout
                 x:Key="DetailsContentLayout"
@@ -180,10 +186,9 @@
             </DataTemplate>
 
             <DataTemplate x:Key="DetailsMarkdownContentTemplate" x:DataType="viewModels:ContentMarkdownViewModel">
-                <cpcontrols:MarkdownContentControl
-                    Body="{x:Bind Body, Mode=OneWay}"
-                    Source="{x:Bind}"
-                    Themes="{StaticResource DefaultMarkdownThemeConfig}"
+                <tkcontrols:MarkdownTextBlock
+                    Config="{StaticResource DefaultMarkdownConfig}"
+                    Text="{x:Bind Body, Mode=OneWay}"
                     UseEmphasisExtras="True"
                     UsePipeTables="True" />
             </DataTemplate>
@@ -235,14 +240,13 @@
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind Details.Title, Converter={StaticResource DetailsStringNotEmptyToVisibilityConverter}, Mode=OneWay}" />
 
-        <cpcontrols:MarkdownContentControl
+        <tkcontrols:MarkdownTextBlock
             Grid.Row="2"
             Margin="0,4,0,24"
             Background="Transparent"
-            Body="{x:Bind Details.Body, Mode=OneWay}"
+            Config="{StaticResource DefaultMarkdownConfig}"
             IsTabStop="False"
-            Source="{x:Bind Details, Mode=OneWay}"
-            Themes="{StaticResource DefaultMarkdownThemeConfig}"
+            Text="{x:Bind Details.Body, Mode=OneWay}"
             UseEmphasisExtras="True"
             UsePipeTables="True"
             Visibility="{x:Bind Details.Body, Converter={StaticResource DetailsStringNotEmptyToVisibilityConverter}, Mode=OneWay}" />

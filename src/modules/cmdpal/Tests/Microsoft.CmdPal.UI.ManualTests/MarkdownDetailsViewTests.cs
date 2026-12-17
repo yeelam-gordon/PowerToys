@@ -8,8 +8,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
-using System.Text.Json;
-using CommunityToolkit.WinUI.Controls;
 using Microsoft.CmdPal.UI.Controls;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CommandPalette.Extensions;
@@ -31,7 +29,6 @@ namespace Microsoft.CmdPal.UI.ManualTests;
 [TestCategory("Manual")]
 public sealed partial class MarkdownDetailsViewTests
 {
-    private static readonly JsonSerializerOptions EvidenceJsonOptions = new() { WriteIndented = true };
     private static DispatcherQueue _dispatcher = null!;
     private static Window _window = null!;
 
@@ -51,8 +48,8 @@ public sealed partial class MarkdownDetailsViewTests
                         var dispatcher = DispatcherQueue.GetForCurrentThread();
                         SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
                         _ = new TestApp();
-                        _window = new Window { Title = "CmdPal Markdown safe-fixture result checks" };
-                        _window.AppWindow.Resize(new SizeInt32(1100, 760));
+                        _window = new Window { Title = "CmdPal Markdown local-image checks" };
+                        _window.AppWindow.Resize(new SizeInt32(900, 640));
                         _window.Activate();
                         ready.SetResult(dispatcher);
                     }
@@ -82,282 +79,123 @@ public sealed partial class MarkdownDetailsViewTests
     });
 
     [TestMethod]
-    public Task IndependentlyUpdatedSourceAndBodyNeverRenderMismatchedContent() => OnUiThread(() =>
+    public Task DetailsPaneBlocksRemoteFileUrisWhilePreservingLocalWebAndDataImages() => OnUiThread(async () =>
     {
-        var trustedContext = new FixtureContext("TrustedFixture");
-        var catalogContext = new FixtureContext("WinGet");
-        var trusted = new DetailsViewModel(new Details { Body = "**Trusted body**" }, new WeakReference<IPageContext>(trustedContext));
-        var catalog = new DetailsViewModel(new Details { Body = "**Catalog body**" }, new WeakReference<IPageContext>(catalogContext));
-        trusted.InitializeProperties();
-        catalog.InitializeProperties();
-        var control = new MarkdownContentControl();
-        try
-        {
-            _window.Content = control;
-            control.Body = trusted.Body;
-            Assert.IsNull(control.Content);
-            control.Source = trusted;
-            Assert.AreEqual(trusted.Body, ((MarkdownTextBlock)control.Content).Text);
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cmdpal-md-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var pngPath = Path.Combine(tempDir, "fixture.png");
+        var missingPath = Path.Combine(tempDir, "missing.png");
+        await WriteSolidPngAsync(pngPath, 32, 24);
+        var pngBytes = await File.ReadAllBytesAsync(pngPath);
+        var localFileUri = new Uri(pngPath).AbsoluteUri;
+        var missingFileUri = new Uri(missingPath).AbsoluteUri;
+        var dataUri = "data:image/png;base64," + Convert.ToBase64String(pngBytes);
 
-            control.Body = catalog.Body;
-            Assert.IsNull(control.Content, "Body-first transitions must clear the old renderer until Source agrees.");
-            control.Source = catalog;
-            Assert.AreEqual(catalog.Body, ((MarkdownTextBlock)control.Content).Text);
+        await using var server = new LoopbackImageServer(pngBytes);
 
-            control.Source = trusted;
-            Assert.IsNull(control.Content, "Source-first transitions must clear the old renderer until Body agrees.");
-            control.Body = trusted.Body;
-            Assert.AreEqual(trusted.Body, ((MarkdownTextBlock)control.Content).Text);
-            control.Source = null;
-            Assert.IsNull(control.Content);
-        }
-        finally
-        {
-            _window.Content = null;
-            trusted.SafeCleanup();
-            catalog.SafeCleanup();
-            GC.KeepAlive(trustedContext);
-            GC.KeepAlive(catalogContext);
-        }
-
-        return Task.CompletedTask;
-    });
-
-    [TestMethod]
-    public Task SelectedResultsKeepMarkdownAndImagePolicyTogether() => OnUiThread(async () =>
-    {
-        var evidence = Environment.GetEnvironmentVariable("CMDPAL_MARKDOWN_EVIDENCE")
-            ?? Path.Combine(Environment.CurrentDirectory, "markdown-details-results");
-        Directory.CreateDirectory(evidence);
-        var fixturePath = Path.Combine(evidence, "safe-generated-32x24.png");
-        await GeneratePngAsync(fixturePath);
-        var bytes = await File.ReadAllBytesAsync(fixturePath);
-        var fileUrl = new Uri(fixturePath).AbsoluteUri;
-        var dataUrl = "data:image/png;base64," + Convert.ToBase64String(bytes);
-        await using var server = new LoopbackImageServer(bytes);
-        var sameBody = $"## Safe result\n\n**Bold marker** and *italic marker* and `code marker`.\n\n![safe local fixture]({fileUrl})\n\nTail marker";
         var details = new DetailsPane();
-        var results = new ListView { DisplayMemberPath = nameof(ListItemViewModel.Title) };
-        ListViewModel? activeViewModel = null;
-        results.SelectionChanged += (_, _) => activeViewModel?.AcknowledgeSelection(results.SelectedItem as ListItemViewModel);
-        var status = new TextBlock { Text = "Starting safe-fixture checks", Margin = new Thickness(12) };
-        var root = new Grid
+        var context = new FixtureContext("WinGet");
+        var detailsModel = new Details
         {
-            Padding = new Thickness(16),
-            ColumnSpacing = 24,
+            Title = "Markdown details",
+            Body = BuildMarkdown("Local image", localFileUri),
+        };
+        var viewModel = new DetailsViewModel(detailsModel, new WeakReference<IPageContext>(context));
+        viewModel.InitializeProperties();
+
+        _window.Content = new Grid
+        {
             Background = new SolidColorBrush(Microsoft.UI.Colors.White),
             RequestedTheme = ElementTheme.Light,
+            Children = { details },
         };
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumnSpan(status, 2);
-        root.Children.Add(status);
-        Grid.SetRow(results, 1);
-        root.Children.Add(results);
-        var scroller = new ScrollViewer { Content = details };
-        Grid.SetColumn(scroller, 1);
-        Grid.SetRow(scroller, 1);
-        root.Children.Add(scroller);
-        _window.Content = root;
-        var fixtures = new List<ResultFixture>();
+
         try
         {
-            var trusted = await SelectProviderAsync("TrustedFixture", sameBody, "Trusted local positive control");
-            await WaitUntilAsync(() => DecodedImages(details).Any());
-            Assert.AreEqual(32, DecodedImages(details).First().PixelWidth);
+            await WaitUntilAsync(() => details.IsLoaded);
+            details.Details = viewModel;
+
+            // 1. Valid local drive file URI decodes normally.
+            await WaitUntilAsync(() => DecodedImages(details).Count == 1);
+            Assert.AreEqual(32, DecodedImages(details)[0].PixelWidth);
             AssertFormatting(details);
-            await SnapshotAsync("01-trusted-local");
 
-            var catalog = await SelectProviderAsync("WinGet", sameBody, "WinGet same body and URL");
-            await AssertNoDecodedImagesAsync("WinGet must not reuse the trusted renderer's loaded local image.");
+            // 2. Remote/UNC/device file URIs are blocked without fallback or crash.
+            var blockedBody = string.Join(
+                "\n\n",
+                "## Remote variants",
+                "**Bold marker** and *italic marker* and `code marker`.",
+                "![unc1](file://192.0.2.10/share/image.png)",
+                "![unc2](file:////192.0.2.10/share/image.png)",
+                "![unc3](file://[::1]/share/image.png)",
+                @"![unc4](file:///\\192.0.2.10\share\image.png)",
+                "Tail marker");
+            detailsModel.Body = blockedBody;
+            await WaitUntilAsync(() => All<Image>(details).Count() >= 4 && DecodedImages(details).Count == 0);
+            await Task.Delay(300);
+            Assert.AreEqual(0, DecodedImages(details).Count, "Remote/UNC file URIs must not decode or fall back.");
             AssertFormatting(details);
-            await SnapshotAsync("02-winget-same-body");
 
-            results.SelectedItem = catalog.ViewModel.FilteredItems[1];
-            await WaitUntilAsync(() => details.Details?.Title == "Second selected result");
-            await AssertNoDecodedImagesAsync("Changing the selected result must retain its WinGet image policy.");
-            await SnapshotAsync("03-winget-selection");
-
-            catalog.Second.Body = $"## Local-only URL variants\n\n![file URI]({fileUrl})\n\n![drive path]({fixturePath.Replace('\\', '/')})\n\n![package image](ms-appx:///Assets/Icons/ExtensionIconPlaceholder.png)\n\n![appdata image](ms-appdata:///local/does-not-exist-safe-fixture.png)\n\nTail marker";
-            var contentMarkdown = new MarkdownContent(sameBody);
-            catalog.Second.Content = [contentMarkdown];
-            await WaitUntilAsync(() => details.Details?.Content.Count == 1 && All<MarkdownContentControl>(details).Count() >= 2);
-            await AssertNoDecodedImagesAsync("WinGet local-only URL variants and Markdown content templates must remain blocked.");
-            await SnapshotAsync("03b-winget-local-variants-content");
-            catalog.Second.Content = [];
-
-            var remoteBody = $"## Web and inline images\n\n**Bold marker** and *italic marker* and `code marker`.\n\n![loopback web]({server.Url})\n\n![inline data]({dataUrl})\n\nTail marker";
-            catalog.Second.Body = remoteBody;
-            await WaitUntilAsync(() => details.Details?.Body == remoteBody && DecodedImages(details).Count() >= 2);
-            Assert.IsTrue(server.RequestCount > 0, "The web fixture must actually be fetched over loopback HTTP.");
+            // 3. HTTP and data: images still decode.
+            var webBody = string.Join(
+                "\n\n",
+                "## Web and data",
+                "**Bold marker** and *italic marker* and `code marker`.",
+                string.Format(CultureInfo.InvariantCulture, "![http]({0})", server.Url),
+                string.Format(CultureInfo.InvariantCulture, "![data]({0})", dataUri),
+                "Tail marker");
+            detailsModel.Body = webBody;
+            await WaitUntilAsync(() => DecodedImages(details).Count == 2);
+            Assert.IsTrue(server.RequestCount > 0, "Expected loopback HTTP image request.");
             AssertFormatting(details);
-            await SnapshotAsync("04-winget-web-data");
 
-            var missingUrl = new Uri(Path.Combine(evidence, "does-not-exist.png")).AbsoluteUri;
-            catalog.Second.Body = $"## Missing image\n\n![missing image]({missingUrl})\n\nText after missing image remains readable.";
-            await WaitUntilAsync(() => All<RichTextBlock>(details).Any(t => Text(t).Contains("Text after missing image remains readable.", StringComparison.Ordinal)));
-            await AssertNoDecodedImagesAsync("Missing or blocked images must leave no stale image behind.");
-            await SnapshotAsync("05-winget-missing");
-
-            BindResults(trusted.ViewModel);
-            results.SelectedItem = trusted.ViewModel.FilteredItems[1];
-            await WaitUntilAsync(() => details.Details?.Title == "Second selected result" && DecodedImages(details).Any());
-            Assert.AreEqual(sameBody, details.Details!.Body);
+            // 4. Missing local file leaves no stale image and preserves text.
+            detailsModel.Body = BuildMarkdown("Missing local", missingFileUri);
+            await WaitUntilAsync(() => DecodedImages(details).Count == 0);
+            await Task.Delay(200);
+            Assert.AreEqual(0, DecodedImages(details).Count);
             AssertFormatting(details);
-            await SnapshotAsync("06-trusted-restored");
-
-            trusted.Second.Body = $"## Missing trusted image\n\n![missing image]({missingUrl})\n\nText after missing image remains readable.";
-            await WaitUntilAsync(() => details.Details?.Body == trusted.Second.Body);
-            await AssertNoDecodedImagesAsync("A failed trusted local load must not retain an earlier image.");
-            await SnapshotAsync("07-trusted-missing");
-
-            trusted.Second.Body = sameBody;
-            await WaitUntilAsync(() => DecodedImages(details).Any());
-            await SnapshotAsync("08-final-trusted");
-
-            root.Children.Remove(scroller);
-            await WaitUntilAsync(() => !details.IsLoaded);
-            trusted.Second.Body = remoteBody;
-            root.Children.Add(scroller);
-            await WaitUntilAsync(() => details.IsLoaded && DecodedImages(details).Count() >= 2);
-            AssertFormatting(details);
-            await SnapshotAsync("09-reloaded-property-update");
-            trusted.Second.Body = sameBody;
-            await WaitUntilAsync(() => DecodedImages(details).Count() == 1);
-            await SnapshotAsync("10-final-restored-local");
-            await WaitForCaptureAsync();
-        }
-        catch
-        {
-            await SnapshotAsync("failure-state");
-            await WaitForCaptureAsync();
-            throw;
         }
         finally
         {
-            activeViewModel = null;
-            results.ItemsSource = null;
             details.Details = null;
             _window.Content = null;
-            foreach (var fixture in fixtures)
-            {
-                fixture.ViewModel.DetailsChanged -= OnDetailsChanged;
-                fixture.ViewModel.Dispose();
-                fixture.ViewModel.SafeCleanup();
-            }
-        }
-
-        async Task WaitForCaptureAsync()
-        {
-            File.WriteAllText(Path.Combine(evidence, "ready-for-capture.txt"), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-            if (int.TryParse(Environment.GetEnvironmentVariable("CMDPAL_MARKDOWN_CAPTURE_SECONDS"), out var seconds))
-            {
-                var captureDeadline = Stopwatch.StartNew();
-                while (captureDeadline.Elapsed < TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 120)) &&
-                    !File.Exists(Path.Combine(evidence, "capture-complete.txt")))
-                {
-                    await Task.Delay(250);
-                }
-            }
-        }
-
-        void OnDetailsChanged(object? sender, PageDetailsChangedEventArgs args) => details.Details = args.Details;
-
-        void BindResults(ListViewModel viewModel)
-        {
-            activeViewModel = viewModel;
-            results.ItemsSource = viewModel.FilteredItems;
-        }
-
-        async Task<ResultFixture> SelectProviderAsync(string providerId, string body, string title)
-        {
-            var first = new Details { Title = title, Body = body };
-            var second = new Details { Title = "Second selected result", Body = body };
-            var page = new FixturePage(first, second);
-            var vm = new ListViewModel(
-                page,
-                TaskScheduler.FromCurrentSynchronizationContext(),
-                new FixtureHost(),
-                new FixtureProviderContext(providerId),
-                DefaultContextMenuFactory.Instance);
-            vm.DetailsChanged += OnDetailsChanged;
-            var fixture = new ResultFixture(vm, first, second);
-            fixtures.Add(fixture);
-            BindResults(vm);
-            await Task.Run(vm.InitializeProperties);
-            await WaitUntilAsync(() => results.IsLoaded && vm.FilteredItems.Count == 2);
-            results.SelectedIndex = 0;
-            await WaitUntilAsync(() => ReferenceEquals(details.Details?.PageContext.TryGetTarget(out var context) == true ? context : null, vm) && details.Details?.Title == title);
-            return fixture;
-        }
-
-        async Task AssertNoDecodedImagesAsync(string message)
-        {
-            await Task.Delay(500);
-            details.UpdateLayout();
-            Assert.AreEqual(0, All<Image>(details).Count(image => image.Source is not null), message);
-        }
-
-        async Task SnapshotAsync(string stage)
-        {
-            status.Text = stage;
-            root.UpdateLayout();
-            await Task.Delay(100);
-            var snapshot = new
-            {
-                Stage = stage,
-                ProcessId = Environment.ProcessId,
-                AppAssembly = typeof(DetailsPane).Assembly.Location,
-                AppModuleVersionId = typeof(DetailsPane).Module.ModuleVersionId,
-                Title = details.Details?.Title,
-                Body = details.Details?.Body,
-                Provider = details.Details?.PageContext.TryGetTarget(out var context) == true ? context.ProviderContext.ProviderId : null,
-                Renderers = All<MarkdownContentControl>(details).Select(control => new
-                {
-                    control.IsLoaded,
-                    SourceBody = (control.Source as DetailsViewModel)?.Body ?? (control.Source as ContentMarkdownViewModel)?.Body,
-                    RenderedText = (control.Content as MarkdownTextBlock)?.Text,
-                }).ToArray(),
-                Images = All<Image>(details).Select(image => new
-                {
-                    SourceType = image.Source?.GetType().FullName,
-                    PixelWidth = (image.Source as BitmapSource)?.PixelWidth,
-                    PixelHeight = (image.Source as BitmapSource)?.PixelHeight,
-                }).ToArray(),
-                Text = All<RichTextBlock>(details).Select(Text).ToArray(),
-                TextBlocks = All<TextBlock>(details).Select(text => new { text.Text, FontFamily = text.FontFamily.Source }).ToArray(),
-                InlineTypes = All<RichTextBlock>(details).SelectMany(Inlines).Select(inline => inline.GetType().Name).ToArray(),
-            };
-            File.WriteAllText(Path.Combine(evidence, stage + ".json"), JsonSerializer.Serialize(snapshot, EvidenceJsonOptions));
-            var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(root);
-            var pixels = await bitmap.GetPixelsAsync();
-            using var stream = File.Open(Path.Combine(evidence, stage + ".png"), FileMode.Create).AsRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, pixels.ToArray());
-            await encoder.FlushAsync();
+            viewModel.SafeCleanup();
+            Directory.Delete(tempDir, recursive: true);
         }
     });
+
+    private static string BuildMarkdown(string heading, string imageUrl) =>
+        string.Join(
+            "\n\n",
+            $"## {heading}",
+            "**Bold marker** and *italic marker* and `code marker`.",
+            string.Format(CultureInfo.InvariantCulture, "![fixture]({0})", imageUrl),
+            "Tail marker");
+
+    private static List<BitmapImage> DecodedImages(DependencyObject root) =>
+        All<Image>(root)
+            .Select(i => i.Source)
+            .OfType<BitmapImage>()
+            .Where(b => b.PixelWidth > 0 && b.PixelHeight > 0)
+            .ToList();
 
     private static void AssertFormatting(DependencyObject root)
     {
-        var blocks = All<RichTextBlock>(root).ToArray();
-        var text = string.Join("\n", blocks.Select(Text).Concat(All<TextBlock>(root).Select(block => block.Text)));
+        var blocks = All<RichTextBlock>(root).ToList();
+        var text = string.Concat(blocks.SelectMany(Inlines).OfType<Run>().Select(r => r.Text)) +
+            string.Concat(All<TextBlock>(root).Select(t => t.Text));
         StringAssert.Contains(text, "Bold marker");
         StringAssert.Contains(text, "italic marker");
         StringAssert.Contains(text, "code marker");
-        Assert.IsTrue(blocks.SelectMany(Inlines).Any(inline => inline is Bold || inline.FontWeight.Weight >= 600), "Bold must remain formatted, not raw Markdown.");
-        Assert.IsTrue(blocks.SelectMany(Inlines).Any(inline => inline is Italic || inline.FontStyle == global::Windows.UI.Text.FontStyle.Italic), "Italic must remain formatted.");
+        StringAssert.Contains(text, "Tail marker");
+        Assert.IsTrue(blocks.SelectMany(Inlines).Any(i => i is Bold || i.FontWeight.Weight >= 600));
+        Assert.IsTrue(blocks.SelectMany(Inlines).Any(i => i is Italic || i.FontStyle == global::Windows.UI.Text.FontStyle.Italic));
         Assert.IsFalse(text.Contains("**Bold marker**", StringComparison.Ordinal));
     }
 
-    private static IEnumerable<BitmapSource> DecodedImages(DependencyObject root) =>
-        All<Image>(root).Select(image => image.Source).OfType<BitmapSource>().Where(source => source.PixelWidth > 0);
-
     private static IEnumerable<Inline> Inlines(RichTextBlock block) =>
-        block.Blocks.OfType<Paragraph>().SelectMany(paragraph => Flatten(paragraph.Inlines));
+        block.Blocks.OfType<Paragraph>().SelectMany(p => Flatten(p.Inlines));
 
     private static IEnumerable<Inline> Flatten(InlineCollection inlines)
     {
@@ -366,15 +204,13 @@ public sealed partial class MarkdownDetailsViewTests
             yield return inline;
             if (inline is Span span)
             {
-                foreach (var nested in Flatten(span.Inlines))
+                foreach (var child in Flatten(span.Inlines))
                 {
-                    yield return nested;
+                    yield return child;
                 }
             }
         }
     }
-
-    private static string Text(RichTextBlock block) => string.Concat(Inlines(block).OfType<Run>().Select(run => run.Text));
 
     private static IEnumerable<T> All<T>(DependencyObject root)
         where T : DependencyObject
@@ -384,22 +220,14 @@ public sealed partial class MarkdownDetailsViewTests
             yield return match;
         }
 
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
         {
-            foreach (var descendant in All<T>(VisualTreeHelper.GetChild(root, index)))
+            foreach (var child in All<T>(VisualTreeHelper.GetChild(root, i)))
             {
-                yield return descendant;
+                yield return child;
             }
         }
-    }
-
-    private static async Task GeneratePngAsync(string path)
-    {
-        using var stream = File.Open(path, FileMode.Create).AsRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        var pixels = Enumerable.Range(0, 32 * 24).SelectMany(_ => new byte[] { 70, 180, 40, 255 }).ToArray();
-        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, 32, 24, 96, 96, pixels);
-        await encoder.FlushAsync();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
@@ -407,9 +235,27 @@ public sealed partial class MarkdownDetailsViewTests
         var elapsed = Stopwatch.StartNew();
         while (!condition())
         {
-            Assert.IsTrue(elapsed.Elapsed < TimeSpan.FromSeconds(12), "Native Markdown result state did not settle.");
-            await Task.Delay(25);
+            Assert.IsTrue(elapsed.Elapsed < TimeSpan.FromSeconds(12), "Timed out waiting for DetailsPane state.");
+            await Task.Delay(50);
         }
+    }
+
+    private static async Task WriteSolidPngAsync(string path, uint width, uint height)
+    {
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 48;
+            pixels[i + 1] = 180;
+            pixels[i + 2] = 64;
+            pixels[i + 3] = 255;
+        }
+
+        using var file = File.Create(path);
+        using var ras = file.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, width, height, 96, 96, pixels);
+        await encoder.FlushAsync();
     }
 
     private static async Task OnUiThread(Func<Task> action)
@@ -427,10 +273,8 @@ public sealed partial class MarkdownDetailsViewTests
                 finished.SetException(ex);
             }
         }));
-        await finished.Task.WaitAsync(TimeSpan.FromMinutes(4));
+        await finished.Task.WaitAsync(TimeSpan.FromMinutes(2));
     }
-
-    private sealed record ResultFixture(ListViewModel ViewModel, Details First, Details Second);
 
     private sealed record FixtureProviderContext(string ProviderId) : ICommandProviderContext
     {
@@ -444,30 +288,6 @@ public sealed partial class MarkdownDetailsViewTests
         public ICommandProviderContext ProviderContext { get; } = new FixtureProviderContext(providerId);
 
         public void ShowException(Exception ex, string? extensionHint = null) => throw new AssertFailedException(ex.ToString());
-    }
-
-    private sealed partial class FixtureHost : AppExtensionHost
-    {
-        public override string? GetExtensionDisplayName() => "Safe Markdown fixtures";
-    }
-
-    private sealed partial class FixturePage : DynamicListPage
-    {
-        private readonly IListItem[] _items;
-
-        internal FixturePage(Details first, Details second)
-        {
-            ShowDetails = true;
-            _items =
-            [
-                new ListItem(new NoOpCommand { Name = first.Title }) { Details = first },
-                new ListItem(new NoOpCommand { Name = second.Title }) { Details = second },
-            ];
-        }
-
-        public override IListItem[] GetItems() => _items;
-
-        public override void UpdateSearchText(string oldSearch, string newSearch) => RaiseItemsChanged(_items.Length);
     }
 
     private sealed class LoopbackImageServer : IAsyncDisposable

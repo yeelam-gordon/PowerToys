@@ -9,11 +9,11 @@
     xmlns:cmdpalUI="using:Microsoft.CmdPal.UI"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:converters="using:CommunityToolkit.WinUI.Converters"
-    xmlns:cpcontrols="using:Microsoft.CmdPal.UI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extViews="using:Microsoft.CmdPal.UI.ExtViews.Controls"
     xmlns:help="using:Microsoft.CmdPal.UI.Helpers"
     xmlns:local="using:Microsoft.CmdPal.UI"
+    xmlns:markdownImageProviders="using:Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:viewModels="using:Microsoft.CmdPal.UI.ViewModels"
@@ -31,6 +31,11 @@
                 InlineCodeCornerRadius="2"
                 InlineCodeForeground="{StaticResource TextFillColorSecondaryBrush}"
                 InlineCodePadding="2,0,2,1" />
+            <markdownImageProviders:ImageProvider x:Key="ImageProvider" />
+            <tkcontrols:MarkdownConfig
+                x:Key="DefaultMarkdownConfig"
+                ImageProvider="{StaticResource ImageProvider}"
+                Themes="{StaticResource DefaultMarkdownThemeConfig}" />
 
             <StackLayout
                 x:Name="VerticalStackLayout"
@@ -61,10 +66,9 @@
 
             <DataTemplate x:Key="MarkdownContentTemplate" x:DataType="viewModels:ContentMarkdownViewModel">
                 <Grid Margin="0,4,4,4" Padding="12,8,8,8">
-                    <cpcontrols:MarkdownContentControl
-                        Body="{x:Bind Body, Mode=OneWay}"
-                        Source="{x:Bind}"
-                        Themes="{StaticResource DefaultMarkdownThemeConfig}"
+                    <tkcontrols:MarkdownTextBlock
+                        Config="{StaticResource DefaultMarkdownConfig}"
+                        Text="{x:Bind Body, Mode=OneWay}"
                         UseEmphasisExtras="True"
                         UsePipeTables="True" />
                 </Grid>
@@ -93,10 +97,7 @@
 
             <DataTemplate x:Key="NestedMarkdownContentTemplate" x:DataType="viewModels:ContentMarkdownViewModel">
                 <Grid>
-                    <cpcontrols:MarkdownContentControl
-                        Body="{x:Bind Body, Mode=OneWay}"
-                        Source="{x:Bind}"
-                        Themes="{StaticResource DefaultMarkdownThemeConfig}" />
+                    <tkcontrols:MarkdownTextBlock Config="{StaticResource DefaultMarkdownConfig}" Text="{x:Bind Body, Mode=OneWay}" />
                 </Grid>
             </DataTemplate>
 

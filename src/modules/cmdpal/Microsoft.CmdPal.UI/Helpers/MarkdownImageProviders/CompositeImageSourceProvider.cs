@@ -4,21 +4,18 @@
 
 namespace Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders;
 
-internal sealed partial class CompositeImageSourceProvider(bool allowLocalImages, params IImageSourceProvider[] imageProviders) : IImageSourceProvider
+internal sealed partial class CompositeImageSourceProvider : IImageSourceProvider
 {
-    public bool IsAllowed(string url) => allowLocalImages ||
-        (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-            uri.Scheme is "http" or "https" or "data");
+    private readonly IImageSourceProvider[] _imageProviders =
+    [
+        new HttpImageSourceProvider(),
+        new LocalImageSourceProvider(),
+        new DataImageSourceProvider()
+    ];
 
     public Task<ImageSourceInfo> GetImageSource(string url)
     {
-        // Check before even probing a provider: a probe need not be free of I/O.
-        if (!IsAllowed(url))
-        {
-            throw new NotSupportedException("This image source is not allowed for this content.");
-        }
-
-        var provider = imageProviders.FirstOrDefault(p => p.ShouldUseThisProvider(url));
+        var provider = _imageProviders.FirstOrDefault(p => p.ShouldUseThisProvider(url));
         if (provider == null)
         {
             throw new NotSupportedException($"No image provider found for URL: {url}");
@@ -29,6 +26,6 @@ internal sealed partial class CompositeImageSourceProvider(bool allowLocalImages
 
     public bool ShouldUseThisProvider(string url)
     {
-        return IsAllowed(url) && imageProviders.Any(provider => provider.ShouldUseThisProvider(url));
+        return _imageProviders.Any(provider => provider.ShouldUseThisProvider(url));
     }
 }

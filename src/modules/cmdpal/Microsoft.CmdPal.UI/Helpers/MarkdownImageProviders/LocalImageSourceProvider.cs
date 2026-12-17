@@ -16,43 +16,31 @@ internal sealed partial class LocalImageSourceProvider : IImageSourceProvider
 
     public bool ShouldUseThisProvider(string url)
     {
-        if (Uri.TryCreate(url, UriKind.RelativeOrAbsolute, out var uri) && uri.IsAbsoluteUri)
-        {
-            var scheme = uri.Scheme.ToLowerInvariant();
-            return scheme is "file" or "ms-appx" or "ms-appdata";
-        }
-
-        return false;
+        return LocalImageUriValidator.TryGetAllowedLocalUri(url, out _, out _);
     }
 
     public async Task<ImageSourceInfo> GetImageSource(string url)
     {
-        if (!ShouldUseThisProvider(url))
+        if (!LocalImageUriValidator.TryGetAllowedLocalUri(url, out var uri, out var localPath) || uri is null)
         {
-            throw new ArgumentException("Not a local URL/path (file, ms-appx, ms-appdata).", nameof(url));
+            throw new ArgumentException("Not an allowed local URL/path (local file, ms-appx, ms-appdata).", nameof(url));
         }
 
-        // Absolute URI?
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsAbsoluteUri)
+        var hints = ImageHints.ParseHintsFromUri(uri);
+
+        if (uri.Scheme.Equals("ms-appx", StringComparison.OrdinalIgnoreCase) ||
+            uri.Scheme.Equals("ms-appdata", StringComparison.OrdinalIgnoreCase))
         {
-            var scheme = uri.Scheme.ToLowerInvariant();
+            // Load directly from the package/appdata URI
+            var rasRef = RandomAccessStreamReference.CreateFromUri(uri);
+            using var ras = await rasRef.OpenReadAsync();
+            var payload = new ImageSourceFactory.ImagePayload(ras, ImageContentTypeHelper.GuessFromPathOrUri(uri.AbsoluteUri), uri);
+            return new ImageSourceInfo(await ImageSourceFactory.CreateAsync(payload, _decodeOptions), hints);
+        }
 
-            var hints = ImageHints.ParseHintsFromUri(uri);
-
-            if (scheme is "ms-appx" or "ms-appdata")
-            {
-                // Load directly from the package/appdata URI
-                var rasRef = RandomAccessStreamReference.CreateFromUri(uri);
-                using var ras = await rasRef.OpenReadAsync();
-                var payload = new ImageSourceFactory.ImagePayload(ras, ImageContentTypeHelper.GuessFromPathOrUri(uri.AbsoluteUri), uri);
-                return new ImageSourceInfo(await ImageSourceFactory.CreateAsync(payload, _decodeOptions), hints);
-            }
-
-            if (scheme is "file")
-            {
-                var path = uri.LocalPath;
-                return new ImageSourceInfo(await FromFilePathAsync(path, uri, _decodeOptions), hints);
-            }
+        if (uri.Scheme.Equals(Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase) && localPath is not null)
+        {
+            return new ImageSourceInfo(await FromFilePathAsync(localPath, uri, _decodeOptions), hints);
         }
 
         throw new InvalidOperationException("Unsupported local URL/path.");

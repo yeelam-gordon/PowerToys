@@ -10,10 +10,29 @@ namespace Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders;
 
 internal sealed partial class ImageProvider : IImageProvider
 {
-    private readonly CompositeImageSourceProvider _compositeProvider = new();
+    private readonly CompositeImageSourceProvider _compositeProvider;
+
+    public ImageProvider()
+        : this(allowLocalImages: true)
+    {
+    }
+
+    internal ImageProvider(bool allowLocalImages)
+    {
+        _compositeProvider = new(
+            allowLocalImages,
+            new HttpImageSourceProvider(),
+            new LocalImageSourceProvider(),
+            new DataImageSourceProvider());
+    }
 
     public async Task<Image> GetImage(string url)
     {
+        if (!_compositeProvider.IsAllowed(url))
+        {
+            return new Image();
+        }
+
         try
         {
             ImageSourceFactory.Initialize();
@@ -32,12 +51,14 @@ internal sealed partial class ImageProvider : IImageProvider
         catch (Exception ex)
         {
             Logger.LogError($"Failed to provide an image from URI '{url}'", ex);
-            return null!;
+            return new Image();
         }
     }
 
     public bool ShouldUseThisProvider(string url)
     {
-        return _compositeProvider.ShouldUseThisProvider(url);
+        // Declining a URL delegates it to the Markdown renderer's fallback loader.
+        // Own every request, including blocked and unsupported sources.
+        return true;
     }
 }

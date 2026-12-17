@@ -41,37 +41,18 @@ public class LocalImageUriValidatorTests
     [DataRow("ftp://example.invalid/image.png")]
     public void RejectsRemoteUncDeviceAndNonLocalUris(string? url)
     {
-        var allowed = LocalImageUriValidator.TryGetAllowedLocalUri(url, out var uri, out var localPath);
-
-        Assert.IsFalse(allowed, $"Expected '{url}' to be rejected.");
-        Assert.IsNull(uri);
-        Assert.IsNull(localPath);
+        Assert.IsFalse(LocalImageUriValidator.IsAllowedLocalUri(url), $"Expected '{url}' to be rejected.");
     }
 
     [DataTestMethod]
-    [DataRow("file:///C:/temp/image.png", @"C:\temp\image.png")]
-    [DataRow("file:///D:/folder/my%20image.png?width=32", @"D:\folder\my image.png")]
-    [DataRow("file:C:/temp/image.png", @"C:\temp\image.png")]
-    [DataRow(@"C:\temp\image.png", @"C:\temp\image.png")]
-    public void AllowsLocalDriveFileUris(string url, string expectedPath)
-    {
-        var allowed = LocalImageUriValidator.TryGetAllowedLocalUri(url, out var uri, out var localPath);
-
-        Assert.IsTrue(allowed, $"Expected '{url}' to be allowed.");
-        Assert.IsNotNull(uri);
-        Assert.AreEqual(Uri.UriSchemeFile, uri.Scheme);
-        Assert.AreEqual(expectedPath, localPath);
-    }
-
-    [DataTestMethod]
+    [DataRow("file:///C:/temp/image.png")]
+    [DataRow("file:///D:/folder/my%20image.png?width=32")]
+    [DataRow("file:C:/temp/image.png")]
+    [DataRow(@"C:\temp\image.png")]
     [DataRow("ms-appx:///Assets/StoreLogo.png")]
     [DataRow("ms-appdata:///local/preview.png")]
-    public void AllowsPackageAndAppDataUris(string url)
+    public void AllowsLocalDriveAndAppUris(string url)
     {
-        var allowed = LocalImageUriValidator.TryGetAllowedLocalUri(url, out var uri, out var localPath);
-
-        Assert.IsTrue(allowed, $"Expected '{url}' to be allowed.");
-        Assert.IsNotNull(uri);
-        Assert.IsNull(localPath);
+        Assert.IsTrue(LocalImageUriValidator.IsAllowedLocalUri(url), $"Expected '{url}' to be allowed.");
     }
 }

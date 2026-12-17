@@ -6,36 +6,25 @@ namespace Microsoft.CmdPal.UI.Helpers.MarkdownImageProviders;
 
 internal static class LocalImageUriValidator
 {
-    public static bool TryGetAllowedLocalUri(string? url, out Uri? uri, out string? localPath)
+    public static bool IsAllowedLocalUri(string? url)
     {
-        uri = null;
-        localPath = null;
-
-        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var parsedUri))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
             return false;
         }
 
-        if (parsedUri.Scheme.Equals("ms-appx", StringComparison.OrdinalIgnoreCase) ||
-            parsedUri.Scheme.Equals("ms-appdata", StringComparison.OrdinalIgnoreCase))
+        if (uri.Scheme.Equals("ms-appx", StringComparison.OrdinalIgnoreCase) ||
+            uri.Scheme.Equals("ms-appdata", StringComparison.OrdinalIgnoreCase))
         {
-            uri = parsedUri;
             return true;
         }
 
-        if (!parsedUri.IsFile || parsedUri.IsUnc || !string.IsNullOrEmpty(parsedUri.Host))
+        if (!uri.IsFile || uri.IsUnc || !string.IsNullOrEmpty(uri.Host))
         {
             return false;
         }
 
-        var candidatePath = parsedUri.LocalPath;
-        if (!Path.IsPathFullyQualified(candidatePath) || candidatePath[0] is '\\' or '/')
-        {
-            return false;
-        }
-
-        uri = parsedUri;
-        localPath = candidatePath;
-        return true;
+        var localPath = uri.LocalPath;
+        return Path.IsPathFullyQualified(localPath) && localPath[0] is not ('\\' or '/');
     }
 }

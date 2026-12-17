@@ -362,13 +362,17 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        internal void Close(bool sentWait)
+        internal void BeginClose()
         {
             lock (TcpSocketsLock)
             {
                 closing = true;
             }
+        }
 
+        internal void Close(bool sentWait)
+        {
+            BeginClose();
             try
             {
                 if (!Common.RunOnScrSaverDesktop)
@@ -1626,7 +1630,7 @@ namespace MouseWithoutBorders.Class
                         tcp.Status = SocketStatus.ForceClosed;
                     }
 
-                    if (closing || !ReferenceEquals(Common.Sk, this) ||
+                    if (!ReferenceEquals(Common.Sk, this) ||
                         tcp.EstablishedPeer is not { } peer || peer.Id == ID.NONE)
                     {
                         return;

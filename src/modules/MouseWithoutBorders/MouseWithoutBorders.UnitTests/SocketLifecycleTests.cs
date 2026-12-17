@@ -113,12 +113,33 @@ public sealed class SocketLifecycleTests
     }
 
     [TestMethod]
-    public void ClosingOneParallelConnectionPreservesPeerUntilTheLastCloses()
+    public void ClosingPublishedOwnerRejectsSetupButRetainsLastCloseBookkeeping()
+    {
+        var owner = Common.Sk;
+        var established = Establish(owner);
+        var incomplete = Register(owner);
+        var before = Find(FirstPeer);
+
+        owner.BeginClose();
+        Assert.IsFalse(owner.RecordEstablishedPeer(incomplete, FirstPeer, FirstId));
+        owner.MainTCPRoutine(established, FirstPeer, true);
+
+        Assert.IsTrue(Find(FirstPeer).Time < before.Time);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ClosingOneParallelConnectionPreservesPeerUntilTheLastCloses(bool beginClose)
     {
         var owner = Common.Sk;
         var first = Establish(owner);
         var survivor = Establish(owner, isClient: false, peerName: FirstPeer.ToLowerInvariant());
         var before = Snapshot();
+        if (beginClose)
+        {
+            owner.BeginClose();
+        }
 
         owner.CompleteTcpConnection(first);
 
@@ -147,14 +168,21 @@ public sealed class SocketLifecycleTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void OldGenerationCleanupDoesNotChangeReplacementPeerState(bool publishReplacement)
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void OldGenerationCleanupDoesNotChangeReplacementPeerState(bool publishReplacement, bool beginClose)
     {
         var owner = Common.Sk;
         var old = Establish(owner);
         var replacement = new SocketStuff();
         var current = Establish(replacement);
+        if (beginClose)
+        {
+            owner.BeginClose();
+        }
+
         Common.Sk = publishReplacement ? replacement : null;
         var before = Snapshot();
 

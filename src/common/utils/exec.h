@@ -12,10 +12,21 @@
 #include <wil/resource.h>
 #pragma warning(pop)
 
+#include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 
-inline std::optional<std::string> exec_and_read_output(const std::wstring_view command, DWORD timeout_ms = 30000)
+namespace exec_detail
+{
+    template<typename Launcher>
+    BOOL launch_process(const wchar_t* application, std::wstring& command, const wchar_t* working_directory, STARTUPINFOW* startup, PROCESS_INFORMATION* process, Launcher launcher)
+    {
+        return launcher(application, command.data(), nullptr, nullptr, true, NORMAL_PRIORITY_CLASS | CREATE_NEW_CONSOLE, nullptr, working_directory, startup, process);
+    }
+}
+
+inline std::optional<std::string> exec_and_read_output(const std::wstring_view command, DWORD timeout_ms, const wchar_t* application, const wchar_t* working_directory)
 {
     SECURITY_ATTRIBUTES saAttr{ sizeof(saAttr) };
     saAttr.bInheritHandle = false;
@@ -47,16 +58,7 @@ inline std::optional<std::string> exec_and_read_output(const std::wstring_view c
     siStartInfo.wShowWindow = SW_HIDE;
 
     std::wstring cmdLine{ command };
-    if (!CreateProcessW(nullptr,
-                        cmdLine.data(),
-                        nullptr,
-                        nullptr,
-                        true,
-                        NORMAL_PRIORITY_CLASS | CREATE_NEW_CONSOLE,
-                        nullptr,
-                        nullptr,
-                        &siStartInfo,
-                        &piProcInfo))
+    if (!exec_detail::launch_process(application, cmdLine, working_directory, &siStartInfo, &piProcInfo, CreateProcessW))
     {
         return std::nullopt;
     }
@@ -105,4 +107,9 @@ inline std::optional<std::string> exec_and_read_output(const std::wstring_view c
 exit:
     CancelIo(readPipe.get());
     return childOutput;
+}
+
+inline std::optional<std::string> exec_and_read_output(const std::wstring_view command, DWORD timeout_ms = 30000)
+{
+    return exec_and_read_output(command, timeout_ms, nullptr, nullptr);
 }

@@ -50,6 +50,7 @@
     <ClCompile Include="SettingsWindowStartupTests.cpp" />
     <ClCompile Include="GeneralSettingsReaderTests.cpp" />
     <ClCompile Include="SettingsCliTests.cpp" />
+    <ClCompile Include="TrayCommandDispatchTests.cpp" />
     <ClCompile Include="ModuleLoadingTests.cpp" />
     <ClCompile Include="PowertoyModuleConfigTests.cpp" />
     <ClCompile Include="..\hotkey_conflict_detector.cpp" />
@@ -63,6 +64,7 @@
     <ClInclude Include="..\general_settings_reader.h" />
     <ClInclude Include="..\general_settings_writer.h" />
     <ClInclude Include="..\settings_cli_request.h" />
+    <ClInclude Include="..\tray_command_dispatch.h" />
     <ClInclude Include="..\module_registration.h" />
     <ClInclude Include="..\powertoy_module.h" />
     <ClInclude Include="..\sparse_package_reconcile.h" />

@@ -22,6 +22,7 @@
 #include "InstallationFolder.h"
 #include "ReportGPOValues.h"
 #include "ReportSanitizer.h"
+#include "DotnetInstallation.h"
 
 using namespace std;
 using namespace std::filesystem;
@@ -256,7 +257,14 @@ void ReportDotNetInstallationInfo(const filesystem::path& tmpDir)
     try
     {
         wofstream dotnetReport(dotnetInfoPath);
-        auto dotnetInfo = exec_and_read_output(LR"(dotnet --list-runtimes)");
+#if defined(_M_X64)
+        constexpr bool x64Process = true;
+#else
+        constexpr bool x64Process = false;
+#endif
+        auto dotnetInfo = ReadInstalledDotnetRuntimes(GetCurrentProcess(), x64Process, SHGetKnownFolderPath, IsWow64Process2, [](const filesystem::path& executable, const std::wstring& command, const filesystem::path& directory) {
+            return exec_and_read_output(command, 30000, executable.c_str(), directory.c_str());
+        });
         if (!dotnetInfo.has_value())
         {
             printf("Failed to get dotnet installation information\n");

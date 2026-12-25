@@ -66,6 +66,9 @@
     <ClInclude Include="tray_icon.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="tray_command_dispatch.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="powertoy_module.h">
       <Filter>Utils</Filter>
     </ClInclude>

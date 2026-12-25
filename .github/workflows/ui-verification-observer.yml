@@ -1,0 +1,14 @@
+# Fork review events have a read-only token. This job only wakes the trusted,
+# default-branch workflow_run controller; it cannot dispatch or publish anything.
+name: UI review state changed
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+permissions: {}
+jobs:
+  observe:
+    runs-on: ubuntu-slim
+    steps:
+      - run: echo "Review metadata changed; trusted admission will re-query GitHub."

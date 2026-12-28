@@ -102,6 +102,7 @@
     <ClInclude Include="sparse_package_reconcile.h" />
     <ClInclude Include="trace.h" />
     <ClInclude Include="tray_icon.h" />
+    <ClInclude Include="tray_command_dispatch.h" />
     <ClInclude Include="unhandled_exception_handler.h" />
   </ItemGroup>
   <ItemGroup>

@@ -2,6 +2,7 @@
 #include "Generated files/resource.h"
 #include "settings_window.h"
 #include "tray_icon.h"
+#include "tray_command_dispatch.h"
 #include "general_settings.h"
 #include "centralized_hotkeys.h"
 #include "centralized_kb_hook.h"
@@ -261,7 +262,7 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
         DestroyWindow(window);
         break;
     case WM_COMMAND:
-        handle_tray_command(window, wparam, lparam);
+        dispatch_tray_command(window, wparam, lparam, TrayCommandSource::WindowMessage, ID_REPORT_BUG_COMMAND, handle_tray_command);
         break;
     // Shell_NotifyIcon can fail when we invoke it during the time explorer.exe isn't present/ready to handle it.
     // We'll also never receive wm_taskbar_restart message if the first call to Shell_NotifyIcon failed, so we use
@@ -363,7 +364,8 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                 POINT mouse_pointer;
                 GetCursorPos(&mouse_pointer);
                 SetForegroundWindow(window); // Needed for the context menu to disappear.
-                TrackPopupMenu(h_sub_menu, TPM_CENTERALIGN | TPM_BOTTOMALIGN, mouse_pointer.x, mouse_pointer.y, 0, window, nullptr);
+                const UINT command = TrackPopupMenu(h_sub_menu, TPM_CENTERALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY, mouse_pointer.x, mouse_pointer.y, 0, window, nullptr);
+                dispatch_tray_command(window, command, 0, TrayCommandSource::MenuSelection, ID_REPORT_BUG_COMMAND, handle_tray_command);
                 break;
             }
             case WM_LBUTTONDOWN:

@@ -23,7 +23,14 @@ $release = gh api "repos/microsoft/PowerToys/releases/$path" | ConvertFrom-Json
 if ($LASTEXITCODE -or !$release.published_at -or $release.draft -or $release.prerelease) { throw 'Not a published stable release' }
 $tag = $release.tag_name
 if ($tag -notmatch '^v(\d+\.\d+\.\d+)(\.\d+)?$' -or ($target -ne 'latest' -and $tag -cne $target)) { throw 'Unexpected tag' }
-$version = if ($Matches[2]) { $tag.Substring(1) } else { "$($Matches[1]).0" }
+$tagVersion = $tag.Substring(1)
+$candidates = if ($Matches[2]) { $tagVersion } else { $tagVersion, "$tagVersion.0" }
+$versions = @($candidates | Where-Object {
+    $release.assets.name -ccontains "PowerToysUserSetup-$_-x64.exe" -and
+    $release.assets.name -ccontains "PowerToysUserSetup-$_-arm64.exe"
+})
+if ($versions.Count -ne 1) { throw "Missing or ambiguous installer pair for $tag" }
+$version = $versions[0]
 $urls = @{}
 foreach ($arch in 'x64','arm64') {
     $name = "PowerToysUserSetup-$version-$arch.exe"
